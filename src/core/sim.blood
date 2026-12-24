@@ -185,6 +185,8 @@ pub struct Game {
     pub muzzle_flash: [u8; 2]
     pub hit_flash: [u8; 2]
     pub damage: [u16; 2]
+    /// Weapon id last fired by each tank (for muzzle flash colour).
+    pub last_weapon: [u8; 2]
 }
 
 /// New match: random hilly map from `seed`, two tanks on blended pads, wind drawn
@@ -279,6 +281,7 @@ pub fn Game.new(seed: u64) -> Game {
         muzzle_flash: [0u8, 0u8],
         hit_flash: [0u8, 0u8],
         damage: [0u16, 0u16],
+        last_weapon: [0u8, 0u8],
     }
 }
 
@@ -496,6 +499,7 @@ pub fn Game.fire(mut g: Game) -> bool {
     // Cosmetic tank feedback (recoil, muzzle flash, launch particles); never read by rules.
     g.recoil[ti] = 8u8
     g.muzzle_flash[ti] = 6u8
+    g.last_weapon[ti] = weapon
     let (mx_fp, my_fp) = dustfall.tank.muzzle_fp(t.x, t.y, t.aim)
     g.vfx.launch(weapon, (mx_fp >> 16).to_i32(), (my_fp >> 16).to_i32(), t.aim, g.vfx_flags)
     g.launch_weapon(weapon, g.turn, t)
@@ -2036,6 +2040,7 @@ pub fn Game.load_scenario(mut g: Game, id: u32) -> bool {
     g.muzzle_flash = [0u8, 0u8]
     g.hit_flash = [0u8, 0u8]
     g.damage = [0u16, 0u16]
+    g.last_weapon = [0u8, 0u8]
     if id == 0 || id == 2 || id == 3 {
         g.terrain = dustfall.terrain.Terrain.flat(450)
         g.tanks = [
@@ -2128,6 +2133,7 @@ pub fn Game.setup_range(
     g.muzzle_flash = [0u8, 0u8]
     g.hit_flash = [0u8, 0u8]
     g.damage = [0u16, 0u16]
+    g.last_weapon = [0u8, 0u8]
     g.terrain = dustfall.terrain.Terrain.flat(ground_y)
     let ax = clamp_i32(p1x, dustfall.tank.HALF_WIDTH, W - 1 - dustfall.tank.HALF_WIDTH)
     let bx = clamp_i32(p2x, dustfall.tank.HALF_WIDTH, W - 1 - dustfall.tank.HALF_WIDTH)
@@ -2211,6 +2217,7 @@ priv fn Game.rebuild(mut g: Game, seed: u64, mode: Mode, practice_weapon: u8) {
     g.muzzle_flash = [0u8, 0u8]
     g.hit_flash = [0u8, 0u8]
     g.damage = [0u16, 0u16]
+    g.last_weapon = [0u8, 0u8]
 }
 
 priv fn Game.set_hold(mut g: Game, bit: u32, down: bool) {

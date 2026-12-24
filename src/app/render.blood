@@ -15,14 +15,15 @@ pub fn draw(g: dustfall.sim.Game, mut out: [u8]) -> u32 {
     let tops = [0i32; 960]
     compute_tops(g, mut tops)
     draw_sky(mut out)
-    draw_stars(mut out)
-    draw_ridges(mut out, tops)
+    draw_stars(g.tick, mut out)
+    draw_ridges(g.tick, mut out, tops)
+    draw_wind_dust(g, mut out)
     draw_terrain(g, tops, mut out)
     draw_scorch(g, mut out)
     draw_light(g, mut out)
     draw_dirt(g, mut out)
-    draw_tank(mut out, g.tanks[0])
-    draw_tank(mut out, g.tanks[1])
+    draw_tank(g, 0, mut out)
+    draw_tank(g, 1, mut out)
     if g.phase != .Results {
         draw_active_marker(g, mut out)
     }
@@ -82,13 +83,18 @@ priv fn sky_row(y: i32) -> (i32, i32, i32) {
     }
 }
 
-priv fn draw_stars(mut out: [u8]) {
+/// Twinkling stars: each star's brightness pulses slowly from the fixed tick.
+priv fn draw_stars(tick: u64, mut out: [u8]) {
     let rng = dustfall.rng.Rng.new(0x57A125)
+    let t32 = (tick % 1000000).to_i32()
     let i: u32 = 0
     while i < 120 {
         let x = rng.below(960).to_i32()
         let y = rng.below(370).to_i32()
-        let b = 90 + rng.below(150).to_i32()
+        let b0 = 90 + rng.below(150).to_i32()
+        let ph = (t32 / 7 + i.to_i32() * 11) % 28
+        let tri = if ph < 14 { ph } else { 28 - ph }
+        let b = clamp_i32((b0 * (150 + tri * 7)) / 255, 40, 255)
         put(mut out, x, y, b, b, min_i32(255, b + 24))
         if rng.below(8) == 0 {
             let d = b / 2
@@ -96,19 +102,20 @@ priv fn draw_stars(mut out: [u8]) {
             put(mut out, x + 1, y, d, d, min_i32(255, d + 20))
             put(mut out, x, y - 1, d, d, min_i32(255, d + 20))
             put(mut out, x, y + 1, d, d, min_i32(255, d + 20))
+            if tri > 10 { put(mut out, x, y, 240, 240, 255) }
         }
         i += 1
     }
 }
 
-priv fn draw_ridges(mut out: [u8], tops: [i32]) {
-    // Far ridge: dark violet, slow hills.
-    ridge_layer(mut out, tops, 0xA11CE, 160, 7, 372, 56, 26, 20, 58)
-    // Near ridge: deeper indigo, slightly taller and closer.
-    ridge_layer(mut out, tops, 0xB0B5, 110, 10, 414, 44, 19, 14, 46)
+priv fn draw_ridges(tick: u64, mut out: [u8], tops: [i32]) {
+    // Far ridge: dark violet, slow hills drifting slowly (parallax).
+    ridge_layer(tick, 22, mut out, tops, 0xA11CE, 160, 7, 372, 56, 26, 20, 58)
+    // Near ridge: deeper indigo, slightly taller and closer, drifts faster.
+    ridge_layer(tick, 11, mut out, tops, 0xB0B5, 110, 10, 414, 44, 19, 14, 46)
 }
 
-priv fn ridge_layer(mut out: [u8], tops: [i32], seed: u64, step: i32, count: u32, base: i32, amp: i32, r: i32, gr: i32, b: i32) {
+priv fn ridge_layer(tick: u64, drift_div: i32, mut out: [u8], tops: [i32], seed: u64, step: i32, count: u32, base: i32, amp: i32, r: i32, gr: i32, b: i32) {
     let rng = dustfall.rng.Rng.new(seed)
     let ctrl = [0i32; 16]
     let i: u32 = 0
@@ -116,13 +123,18 @@ priv fn ridge_layer(mut out: [u8], tops: [i32], seed: u64, step: i32, count: u32
         ctrl[i.to_u64()] = rng.range_i32(-amp, amp)
         i += 1
     }
+    // Periodic loop: the last control point repeats the first so the ridge wraps smoothly.
+    ctrl[count.to_u64()] = ctrl[0]
+    let period = step * count.to_i32()
+    let offset = ((tick % 1000000).to_i32() / drift_div) % period
     let ru = r.to_u8()
     let gu = gr.to_u8()
     let bu = b.to_u8()
     let x: i32 = 0
     while x < W {
-        let ci = x / step
-        let t = x - ci * step
+        let sx = if x + offset >= period { x + offset - period } else { x + offset }
+        let ci = sx / step
+        let t = sx - ci * step
         // Smoothstep interpolation in 0..65536.
         let s = (t.to_i64() * 65536) / step.to_i64()
         let s2 = (s * s) / 65536
@@ -143,6 +155,41 @@ priv fn ridge_layer(mut out: [u8], tops: [i32], seed: u64, step: i32, count: u32
             y += 1
         }
         x += 1
+    }
+}
+
+/// Wind-driven dust motes/streaks in the air, showing the wind direction and strength.
+priv fn draw_wind_dust(g: dustfall.sim.Game, mut out: [u8]) {
+    if g.vfx_flags & dustfall.vfx.FLAG_OFF != 0 { return }
+    let reduced = g.vfx_flags & dustfall.vfx.FLAG_REDUCED != 0
+    let wind = g.wind
+    let aw = if wind < 0 { -wind } else { wind }
+    let count = if reduced { 30 } else { 48 + aw }
+    let t32 = (g.tick % 1000000).to_i32()
+    // Visual drift speed in px/s: calm gentle drift, wind pushes visibly faster.
+    let drift = if wind > 0 { 6 + wind * 2 } else if wind < 0 { -6 + wind * 2 } else { 5 }
+    let (r, gr, b): (i32, i32, i32) = if wind > 0 { (130, 220, 255) } else if wind < 0 { (255, 205, 145) } else { (150, 155, 200) }
+    let i: i32 = 0
+    while i < count {
+        let h = ((i.to_i64() * 1103515245 + 12345) & 0x7FFFFFFF)
+        let bx = (h % 1040).to_i32()
+        let by = ((h / 1040) % 560).to_i32() + 8
+        let raw = bx + (t32 * drift) / 120
+        let x = ((raw % 1040) + 1040) % 1040 - 40
+        let y = by + ((t32 / 19 + i * 7) % 9) - 4
+        let len = 1 + aw / 14
+        let alpha = 34 + (i % 5) * 8 + aw / 2
+        if len <= 1 {
+            add_px(mut out, x, y, r, gr, b, alpha)
+        } else {
+            let dir = if wind >= 0 { 1 } else { -1 }
+            let k: i32 = 0
+            while k < len {
+                add_px(mut out, x - dir * k, y + (k % 2), r, gr, b, alpha - k * 5)
+                k += 1
+            }
+        }
+        i += 1
     }
 }
 
@@ -222,10 +269,15 @@ priv fn soil_color(y: i32) -> (i32, i32, i32) {
 // ---------------------------------------------------------------- tanks ----
 
 /// Draws one original "dune buggy" gun platform resting on its ground row.
-priv fn draw_tank(mut out: [u8], t: dustfall.tank.Tank) {
+priv fn draw_tank(g: dustfall.sim.Game, idx: u64, mut out: [u8]) {
+    let t = g.tanks[idx]
     let aim = t.aim
-    let cx = t.x
-    let bottom = t.y - 1
+    let cos_a = dustfall.trig.cos_q16(aim)
+    let sin_a = dustfall.trig.sin_q16(aim)
+    let rec = g.recoil[idx].to_i32()
+    // Recoil kicks the tank slightly backward along the barrel.
+    let cx = t.x - ((cos_a * rec.to_i64()) >> 8).to_i32()
+    let bottom = t.y - 1 + ((sin_a * rec.to_i64()) >> 8).to_i32()
     let (br, bg, bb): (i32, i32, i32) = if t.color == 0 { (34, 190, 184) } else { (236, 88, 112) }
     let accent_r = 255
     let accent_g = 196
@@ -310,10 +362,8 @@ priv fn draw_tank(mut out: [u8], t: dustfall.tank.Tank) {
 
     // Barrel: dark outline pass, steel pass, then an amber tip band.
     let px = cx
-    let py = t.y - 21
-    let cos_a = dustfall.trig.cos_q16(aim)
-    let sin_a = dustfall.trig.sin_q16(aim)
-    let len = dustfall.tank.BARREL_LEN
+    let py = bottom - 20
+    let len = dustfall.tank.BARREL_LEN - rec / 2
     let steps = len * 4
     let i: i32 = 0
     while i <= steps {
@@ -342,6 +392,48 @@ priv fn draw_tank(mut out: [u8], t: dustfall.tank.Tank) {
     // Glowing sensor light.
     fill_circle(mut out, cx + 3, py, 2, 255, 244, 208)
     add_circle(mut out, cx + 3, py, 5, 255, 220, 150, 70)
+
+    // Muzzle flash: bright weapon-coloured star at the barrel tip for a few steps.
+    let mf = g.muzzle_flash[idx].to_i32()
+    if mf > 0 && g.vfx_flags & (dustfall.vfx.FLAG_OFF | dustfall.vfx.FLAG_NO_FLASHES) == 0 {
+        let w = g.last_weapon[idx]
+        let st = dustfall.weapons.stats(w)
+        let (mr, mg, mb) = dustfall.palette.rgb(st.color)
+        let (mx_fp, my_fp) = dustfall.tank.muzzle_fp(t.x, t.y, aim)
+        let mx = (mx_fp >> 16).to_i32()
+        let my = (my_fp >> 16).to_i32()
+        let a = (mf * 30)
+        add_circle(mut out, mx, my, 9 + mf, mr, mg, mb, a)
+        add_circle(mut out, mx, my, 4 + mf / 2, 255, 250, 235, a + 60)
+        let ox = ((cos_a * (10 + mf * 2).to_i64()) >> 16).to_i32()
+        let oy = ((sin_a * (10 + mf * 2).to_i64()) >> 16).to_i32()
+        add_px(mut out, mx + ox, my - oy, 255, 255, 240, 220)
+        add_px(mut out, mx + ox / 2, my - oy / 2, mr, mg, mb, 180)
+    }
+    // Hit flash: brief bright wash over a tank that just took damage.
+    let hf = g.hit_flash[idx].to_i32()
+    if hf > 0 && g.vfx_flags & (dustfall.vfx.FLAG_OFF | dustfall.vfx.FLAG_NO_FLASHES) == 0 {
+        add_circle(mut out, cx, t.y - 14, 24, 255, 238, 214, hf * 16)
+        add_circle(mut out, cx, t.y - 14, 12, 255, 255, 255, hf * 10)
+    }
+    // Damage smoke: wispy dark puffs rise from a tank that has taken hits.
+    let dmg = g.damage[idx].to_i32()
+    if dmg > 0 && g.vfx_flags & dustfall.vfx.FLAG_OFF == 0 {
+        let puffs = if g.vfx_flags & dustfall.vfx.FLAG_REDUCED != 0 { 1 } else if dmg > 140 { 3 } else if dmg > 50 { 2 } else { 1 }
+        let t32 = (g.tick % 1000000).to_i32()
+        let s: i32 = 0
+        while s < puffs {
+            let phase = (t32 + s * 29 + idx.to_i32() * 17) % 72
+            let rise = phase / 3
+            let sx = cx + (((phase / 6 + s * 5) % 11) - 5)
+            let sy = t.y - 34 - rise
+            let size = 3 + phase / 14
+            let a = if phase < 10 { phase * 8 } else { (72 - phase) * 2 }
+            blend_circle(mut out, sx, sy, size, 92, 88, 108, a)
+            blend_circle(mut out, sx + 1, sy - 1, size / 2, 130, 124, 142, a / 2)
+            s += 1
+        }
+    }
 }
 
 // ----------------------------------------------------- shell and effects ----
