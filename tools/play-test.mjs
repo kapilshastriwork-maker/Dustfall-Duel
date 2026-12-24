@@ -169,14 +169,14 @@ async function main() {
     await send('Runtime.enable');
     await send('Page.navigate', { url: `http://127.0.0.1:${webPort}/index.html` });
     await waitFor('document.readyState === "complete" && !!window.dustfall && window.dustfall.hud().angle >= 0', 10000);
-    await sleep(150);
-    const shotStart = await shot('phase2-start.png');
-    results.shotStart = shotStart;
-
-    // ---------------------------------------------------------- initial HUD --
+    await sleep(120);
+    // Read the HUD before the screenshot (capturing a screenshot can take a few hundred ms,
+    // and the boot turn banner fades after 1.4 s).
     const h0 = await hud();
     const d0 = await dom();
     results.initial = { hud: h0, dom: d0 };
+    const shotStart = await shot('phase2-start.png');
+    results.shotStart = shotStart;
     check('boots into volley 1 / 10, player 1 aiming, 45 deg, power 70, 4 moves', h0.phase === 0 && h0.turn === 0 && h0.volley === 0 && h0.angle === 45 && h0.power === 70 && h0.moves[0] === 4 && h0.moves[1] === 4 && h0.scores[0] === 0 && h0.scores[1] === 0, JSON.stringify(h0));
     check('HUD shows scores 0 : 0, VOLLEY 1 / 10, AIMING, 4 LEFT, player 1 active', d0.score0 === '0' && d0.score1 === '0' && d0.volley === 'VOLLEY 1 / 10' && d0.phase === 'AIMING' && d0.moves === '4 LEFT' && d0.p1Active && !d0.p2Active, JSON.stringify(d0));
     const windOk = (h0.wind > 0 && d0.windArrow === '→' && d0.windValue === '+' + h0.wind) || (h0.wind < 0 && d0.windArrow === '←' && d0.windValue === String(h0.wind)) || (h0.wind === 0 && d0.windArrow === '·' && d0.windValue === '0');

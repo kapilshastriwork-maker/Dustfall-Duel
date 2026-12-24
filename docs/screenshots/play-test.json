@@ -1,7 +1,6 @@
 {
   "headless": true,
-  "startedAt": "2026-12-24T13:03:59.307Z",
-  "shotStart": "36c7c51d1a0189bc",
+  "startedAt": "2026-12-24T13:08:31.290Z",
   "initial": {
     "hud": {
       "angle": 45,
@@ -9,7 +8,7 @@
       "phase": 0,
       "turn": 0,
       "volley": 0,
-      "wind": -9,
+      "wind": 9,
       "moves": [
         4,
         4
@@ -30,8 +29,8 @@
       "score0": "0",
       "score1": "0",
       "moves": "4 LEFT",
-      "windArrow": "←",
-      "windValue": "-9",
+      "windArrow": "→",
+      "windValue": "+9",
       "p1Active": true,
       "p2Active": false,
       "banner": "PLAYER 1VOLLEY 1 / 10",
@@ -44,24 +43,25 @@
       "fireDisabled": false
     }
   },
+  "shotStart": "cf335c5ff2fee62c",
   "perf": {
-    "frames": 364,
-    "ms": 3006.9,
-    "fps": 121.1,
-    "p50": 7.9,
+    "frames": 365,
+    "ms": 3005.7,
+    "fps": 121.4,
+    "p50": 7.8,
     "p95": 8.4,
-    "max": 171.6,
+    "max": 204.3,
     "over20": 1
   },
-  "shotBlast": "24ef7b274e29db66",
-  "shotFlight": "f6481541f061c05b",
+  "shotBlast": "6bf680c715d48370",
+  "shotFlight": "56eecf8131c20222",
   "matchEnd": {
     "angle": 135,
     "power": 100,
     "phase": 3,
     "turn": 1,
     "volley": 10,
-    "wind": -4,
+    "wind": -1,
     "moves": [
       3,
       4
@@ -73,7 +73,7 @@
     "winner": 2,
     "moving": false
   },
-  "shotResults": "1ea9f1c9e1ea9ac0",
+  "shotResults": "9e52509a746f7c00",
   "audio": {
     "hasContext": true,
     "state": "running",
@@ -86,16 +86,16 @@
       "fanfare": 1
     }
   },
-  "shotRematch": "d8f9699dd7d32ba5",
-  "shotAbove": "e937a14ce44c50d3",
+  "shotRematch": "9f7a111b6092fa44",
+  "shotAbove": "0b0a20d48de21f83",
   "perfAfterRematch": {
-    "frames": 392,
-    "ms": 3000.3,
-    "fps": 130.7,
+    "frames": 394,
+    "ms": 3004,
+    "fps": 131.2,
     "p50": 7.6,
-    "p95": 8.3,
-    "max": 9,
+    "p95": 8.2,
+    "max": 8.8,
     "over20": 0
   },
-  "finishedAt": "2026-12-24T13:04:41.923Z"
+  "finishedAt": "2026-12-24T13:09:14.577Z"
 }
