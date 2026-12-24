@@ -1,0 +1,41 @@
+/// Seeded deterministic random numbers (SplitMix64). No platform state.
+namespace dustfall.rng
+
+@derive(Copy, Eq)
+pub struct Rng {
+    state: u64
+}
+
+pub fn Rng.new(seed: u64) -> Rng {
+    Rng { state: seed }
+}
+
+/// SplitMix64: wraps on purpose, so 64-bit overflow is part of the algorithm.
+@overflow(wrap)
+pub fn Rng.next_u64(mut r: Rng) -> u64 {
+    r.state += 0x9E3779B97F4A7C15
+    let z = r.state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    z ^ (z >> 31)
+}
+
+/// Uniform value in `0..n` (0 when `n` is 0). Uses the high 32 bits of one draw.
+pub fn Rng.below(mut r: Rng, n: u32) -> u32 {
+    if n == 0 { return 0 }
+    let v = (r.next_u64() >> 32).to_u32()
+    v % n
+}
+
+/// Uniform value in `lo..=hi` (inclusive). Returns `lo` when the range is empty.
+pub fn Rng.range_i32(mut r: Rng, lo: i32, hi: i32) -> i32 {
+    if hi <= lo { return lo }
+    let span = (hi - lo + 1).to_u32()
+    lo + r.below(span).to_i32()
+}
+
+/// True with probability `num / den` (integer, deterministic).
+pub fn Rng.chance(mut r: Rng, num: u32, den: u32) -> bool {
+    if den == 0 { return false }
+    r.below(den) < num
+}

@@ -1,0 +1,41 @@
+/// Shared constants for the Dustfall Duel simulation core.
+/// Everything here is plain data: the core never reads a clock or the platform.
+namespace dustfall.field
+
+/// Logical field width in pixels.
+pub const WIDTH: i32 = 960
+/// Logical field height in pixels.
+pub const HEIGHT: i32 = 600
+
+/// Fixed simulation rate (Hz). One step is 1/120 s.
+pub const STEP_HZ: u32 = 120
+
+/// Fixed-point scale: 1 pixel = 65536 units (Q16.16).
+pub const FP: i64 = 65536
+/// Fixed-point half pixel.
+pub const FP_HALF: i64 = 32768
+
+/// Downward acceleration in pixels per second squared.
+pub const GRAVITY: i64 = 600
+/// Muzzle speed in pixels per second per power unit (power 100 -> 800 px/s).
+pub const POWER_SCALE: i64 = 8
+
+/// Default crater radius in pixels.
+pub const CRATER_RADIUS: i32 = 34
+
+pub const ANGLE_MIN: i32 = 0
+pub const ANGLE_MAX: i32 = 180
+pub const POWER_MIN: i32 = 0
+pub const POWER_MAX: i32 = 100
+
+/// Steps between aim/power increments while a key is held (120 Hz / 2 = 60 units per second).
+pub const AIM_HOLD_STEPS: u32 = 2
+/// Blast settle time before aiming resumes (steps; 54 / 120 = 0.45 s).
+pub const BLAST_STEPS: u32 = 54
+/// Safety limit on shell flight time (steps; 20 s).
+pub const MAX_FLIGHT_STEPS: u32 = 2400
+
+/// Maximum trail points kept for the shell.
+pub const TRAIL_MAX: u64 = 192
+/// Maximum live spark particles.
+pub const MAX_PARTICLES: u64 = 256

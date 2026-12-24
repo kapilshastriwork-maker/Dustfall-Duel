@@ -1,0 +1,60 @@
+namespace dustfall.tests.rng
+
+test "rng: same seed gives the same sequence" {
+    let a = dustfall.rng.Rng.new(123456789)
+    let b = dustfall.rng.Rng.new(123456789)
+    for _ in 0..64 {
+        assert a.next_u64() == b.next_u64()
+    }
+}
+
+test "rng: different seeds diverge" {
+    let a = dustfall.rng.Rng.new(1)
+    let b = dustfall.rng.Rng.new(2)
+    let same: u32 = 0
+    for _ in 0..16 {
+        if a.next_u64() == b.next_u64() { same += 1 }
+    }
+    assert same == 0
+}
+
+test "rng: known SplitMix64 reference values" {
+    let r = dustfall.rng.Rng.new(0)
+    assert r.next_u64() == 0xE220A8397B1DCDAF
+    assert r.next_u64() == 0x6E789E6AA1B965F4
+    assert r.next_u64() == 0x06C45D188009454F
+    assert r.next_u64() == 0xF88BB8A8724C81EC
+}
+
+test "rng: bounded draws stay in range" {
+    let r = dustfall.rng.Rng.new(99)
+    assert r.below(0) == 0
+    assert r.below(1) == 0
+    for _ in 0..1000 {
+        let v = r.below(10)
+        assert v < 10
+        let w = r.range_i32(-5, 5)
+        assert w >= -5 && w <= 5
+        assert r.chance(0, 7) == false
+        assert r.chance(7, 7) == true
+    }
+    assert r.range_i32(4, 4) == 4
+}
+
+test "rng: trig tables match known values" {
+    assert dustfall.trig.cos_q16(0) == 65536
+    assert dustfall.trig.sin_q16(0) == 0
+    assert dustfall.trig.sin_q16(90) == 65536
+    assert dustfall.trig.cos_q16(90) == 0
+    assert dustfall.trig.cos_q16(180) == -65536
+    assert dustfall.trig.sin_q16(180) == 0
+    assert dustfall.trig.cos_q16(60) == 32768
+    assert dustfall.trig.sin_deg(270) == -65536
+    assert dustfall.trig.cos_deg(270) == 0
+    assert dustfall.trig.sin_deg(-90) == -65536
+    assert dustfall.trig.cos_deg(450) == 0
+    // Symmetry of the integer tables.
+    for d in 0..=90u64 {
+        assert dustfall.trig.sin_q16(d.to_i32()) == dustfall.trig.cos_q16(90 - d.to_i32())
+    }
+}
