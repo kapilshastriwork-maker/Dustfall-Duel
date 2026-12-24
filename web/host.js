@@ -26,7 +26,7 @@ const el = {
   angle: $('angle'), power: $('power'), powerBar: $('power-bar'), phase: $('phase'), fps: $('fps'),
   toast: $('toast'), error: $('error'), score: [$('score0'), $('score1')], card: [$('card-p1'), $('card-p2')],
   volley: $('volley'), windbox: $('windbox'), windArrow: $('wind-arrow'), windValue: $('wind-value'),
-  movesLeft: $('moves-left'), banner: $('banner'), floaters: $('floaters'), results: $('results'),
+  movesLeft: $('moves-left'), banner: $('banner'), barrelWarning: $('barrel-warning'), floaters: $('floaters'), results: $('results'),
   resultsTitle: $('results-title'), resScore: [$('res-score0'), $('res-score1')], rematch: $('rematch'),
   modeMatch: $('mode-match'), modePractice: $('mode-practice'),
   weaponName: $('weapon-name'), weaponMeta: $('weapon-meta'), weaponDesc: $('weapon-desc'),
@@ -62,7 +62,7 @@ function refreshPixelView() {
 
 const hud = {
   angle: -1, power: -1, phase: -1, turn: -1, volley: -1, wind: 999,
-  moves: [-1, -1], scores: [-1, -1], winner: -1, moving: false,
+  moves: [-1, -1], scores: [-1, -1], winner: -1, moving: false, barrelBlocked: false,
 };
 const wep = { weapon: -1, mode: -1, slot: -1, remaining: -1, controls: '' };
 const weaponCache = new Map();
@@ -135,6 +135,7 @@ function setMode(mode) {
   hideResults();
   // Force every mirrored HUD bit to re-render on the next frame.
   hud.phase = -1; hud.turn = -1; hud.volley = -1; hud.moving = -1;
+  hud.barrelBlocked = false; el.barrelWarning.classList.remove('show');
   hud.winner = -1; hud.angle = -1; hud.power = -1; hud.wind = 999;
   hud.scores = [-1, -1]; hud.moves = [-1, -1];
   wep.weapon = -1; wep.mode = -1; wep.slot = -1; wep.remaining = -1; wep.controls = '';
@@ -270,6 +271,7 @@ function decodeHud(v) {
     scores: [Number((v >> 37n) & 2047n), Number((v >> 48n) & 2047n)],
     winner: Number((v >> 59n) & 3n),
     moving: Number((v >> 61n) & 1n) === 1,
+    barrelBlocked: Number((v >> 62n) & 1n) === 1,
   };
 }
 
@@ -380,6 +382,10 @@ function updateHud() {
     const left = h.moves[h.turn] ?? 0;
     el.movesLeft.textContent = practice ? '∞' : `${left} LEFT`;
     el.movesLeft.classList.toggle('empty', !practice && left === 0);
+  }
+  if (h.barrelBlocked !== hud.barrelBlocked) {
+    hud.barrelBlocked = h.barrelBlocked;
+    el.barrelWarning.classList.toggle('show', h.barrelBlocked);
   }
   if (h.winner !== hud.winner) hud.winner = h.winner;
 }

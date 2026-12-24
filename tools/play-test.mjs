@@ -121,6 +121,8 @@ async function main() {
       res0: document.getElementById('res-score0').textContent, res1: document.getElementById('res-score1').textContent,
       floaters: document.querySelectorAll('#floaters .float-score').length,
       fireDisabled: document.getElementById('fire').disabled,
+      barrelWarning: document.getElementById('barrel-warning').classList.contains('show'),
+      barrelWarningText: document.getElementById('barrel-warning').textContent,
       weaponName: document.getElementById('weapon-name').textContent,
       weaponMeta: document.getElementById('weapon-meta').textContent,
       weaponDesc: document.getElementById('weapon-desc').textContent,
@@ -346,8 +348,11 @@ async function main() {
     await sleep(140);
     const tBury0 = await tank(0);
     const buryShape = (await solidAt(200, 410)) && !(await solidAt(200, 440));
+    const dBury = await dom();
+    const hBury = await hud();
     const buryScore = await shot('phase3-bury.png');
     results.shotBury = buryScore;
+    check('BARREL BLOCKED warning appears when the aim would explode at the barrel', dBury.barrelWarning && dBury.barrelWarningText.includes('BARREL BLOCKED') && hBury.barrelBlocked === true, JSON.stringify({ shown: dBury.barrelWarning, hud: hBury.barrelBlocked }));
     await clickSel('#move-right');
     await sleep(350);
     const tBury1 = await tank(0);
@@ -364,11 +369,12 @@ async function main() {
     check('buried tank fires: the shot explodes at the barrel and hurts its owner', buryStarted && buryEnded && buryDbg.x > 190 && buryDbg.x < 235 && buryDbg.y < 450 && buryDbg.y > 380 && hBuryFire.scores[1] > sBeforeFire[1] && hBuryFire.scores[0] === sBeforeFire[0] && hBuryFire.turn === 0, JSON.stringify({ impact: [buryDbg.x, buryDbg.y], scores: hBuryFire.scores }));
     // Clear the dirt and the same move is legal again.
     await evaluate('window.dustfall.exports().df_test_fill(window.dustfall.handle(), 140, 380, 270, 455, false)');
-    await sleep(60);
+    await sleep(140);
+    const dCleared = await dom();
     await clickSel('#move-right');
     await sleep(350);
     const tBury2 = await tank(0);
-    check('buried tank can drive once the dirt is cleared', tBury2.x === 224, `x ${tBury0.x} -> ${tBury1.x} -> ${tBury2.x}`);
+    check('buried tank can drive once the dirt is cleared and the warning clears', tBury2.x === 224 && !dCleared.barrelWarning, `x ${tBury0.x} -> ${tBury1.x} -> ${tBury2.x}, warning ${dCleared.barrelWarning}`);
 
     // Pillar tool: raises a pillar between the tanks that blocks a flat shot.
     await setupTest(0, 0, 100);

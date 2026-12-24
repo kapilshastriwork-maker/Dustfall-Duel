@@ -196,7 +196,9 @@ Before calling a change done: `blood check`, `blood lint`,
   - `df_hud(handle) -> u64`: angle 0..7, power 8..15, phase 16..18 (0 Aiming,
     1 InFlight, 2 Settling, 3 Results), turn bit 19, volley 20..23, wind+64
     24..30 (wind -40..40), moves left P1 31..33, P2 34..36, score P1 37..47,
-    score P2 48..58, winner 59..60 (0 none, 1 P1, 2 P2, 3 draw), moving bit 61.
+    score P2 48..58, winner 59..60 (0 none, 1 P1, 2 P2, 3 draw), moving bit 61,
+    barrel blocked bit 62 (`Game.barrel_blocked()`: current aim crosses solid
+    dirt before the muzzle; the host shows a "BARREL BLOCKED" warning).
   - `df_weapons(handle) -> u64`: weapon id 0..4 (31 = none), mode bit 5 (0 match,
     1 practice), selected slot 6..9, unused slot masks P1 10..19 / P2 20..29,
     weapons remaining for the active player 30..34 (20 in practice).

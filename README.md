@@ -65,9 +65,10 @@ enable sound.
   - **Spire** — raises a narrow pillar that blocks shots (20 pts, cap 20).
 - **Terrain edge rules:** added dirt never overwrites a tank or moves it
   through the ground; a buried tank can still aim and fire (a shot blocked at
-  the barrel explodes there and can hurt its owner) but cannot drive until
-  the dirt is cleared; removing dirt under a tank or pillar makes it fall;
-  edge effects stay in bounds.
+  the barrel explodes there and can hurt its owner, and the HUD shows a clear
+  **BARREL BLOCKED** warning while the current aim crosses dirt) but cannot
+  drive until the dirt is cleared; removing dirt under a tank or pillar makes
+  it fall; edge effects stay in bounds.
 - **Scoring:** each blast scores up to its weapon's points, falling linearly
   to 0 at its score radius from the target's hitbox. Points go to the player
   who does NOT own the hit tank; each recipient's total is capped per turn by

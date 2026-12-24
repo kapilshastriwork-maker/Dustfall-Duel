@@ -37,6 +37,7 @@ const hudOf = h => {
     moves: [Number((v >> 31n) & 7n), Number((v >> 34n) & 7n)],
     scores: [Number((v >> 37n) & 2047n), Number((v >> 48n) & 2047n)],
     winner: Number((v >> 59n) & 3n), moving: Number((v >> 61n) & 1n),
+    barrelBlocked: Number((v >> 62n) & 1n) === 1,
   };
 };
 const weaponsOf = h => {
@@ -346,17 +347,19 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   let bodySolid3 = 0;
   for (let x = 174; x <= 226; x++) for (let y = 421; y <= 449; y++) if (e.df_debug_solid(h, x, y)) bodySolid3++;
   const roofBefore = e.df_debug_solid(h, 200, 410);
+  const warnOn = hudOf(h).barrelBlocked;
   const moveBlocked = !e.df_input(h, 7, true);
   e.df_input(h, 5, true);
   stepUntilTurnEnd(h);
   const dFire = debugOf(h);
   const huFire = hudOf(h);
   e.df_test_fill(h, 140, 380, 270, 455, false);
+  const warnOff = !hudOf(h).barrelBlocked;
   const moveOk = !!e.df_input(h, 7, true);
   advance(h, 12);
   const tB1 = tankOf(h, 0);
   const pillarOk = !!e.df_input(h, 14, true);
-  check('buried tank: bury tool keeps body empty, drive blocked, blocked barrel explodes near tank and scores for P2, drive works once cleared, Pillar tool raises a pillar', buryOk && tB0.x === 200 && tB0.y === 450 && bodySolid3 === 0 && roofBefore && moveBlocked && dFire.x > 190 && dFire.x < 235 && dFire.y < 450 && dFire.y > 380 && huFire.scores[1] > 0 && huFire.scores[0] === 0 && moveOk && tB1.x === 224 && pillarOk && e.df_debug_solid(h, 512, 440) && e.df_debug_solid(h, 512, 360) && !e.df_debug_solid(h, 496, 400), JSON.stringify({ buryOk, bodySolid3, moveBlocked, fire: [dFire.x, dFire.y], scores: huFire.scores, moveOk, x: tB1.x, pillarOk }));
+  check('buried tank: bury tool keeps body empty, barrel-blocked warning on, drive blocked, blocked barrel explodes near tank and scores for P2, drive works once cleared, Pillar tool raises a pillar', buryOk && tB0.x === 200 && tB0.y === 450 && bodySolid3 === 0 && roofBefore && warnOn && moveBlocked && dFire.x > 190 && dFire.x < 235 && dFire.y < 450 && dFire.y > 380 && huFire.scores[1] > 0 && huFire.scores[0] === 0 && warnOff && moveOk && tB1.x === 224 && pillarOk && e.df_debug_solid(h, 512, 440) && e.df_debug_solid(h, 512, 360) && !e.df_debug_solid(h, 496, 400), JSON.stringify({ buryOk, bodySolid3, warnOn, moveBlocked, fire: [dFire.x, dFire.y], scores: huFire.scores, warnOff, moveOk, x: tB1.x, pillarOk }));
 
   // Edge effects stay in bounds.
   e.df_test_setup(h, 11, 200, 800, 45, 60, 0);

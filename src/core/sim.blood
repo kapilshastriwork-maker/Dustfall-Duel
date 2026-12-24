@@ -679,6 +679,15 @@ priv fn barrel_block(terrain: dustfall.terrain.Terrain, t: dustfall.tank.Tank) -
     (false, 0, 0)
 }
 
+/// True when the active tank's current aim is blocked by solid dirt before the muzzle
+/// (firing now would explode at the barrel). Drives the host "BARREL BLOCKED" warning.
+pub fn Game.barrel_blocked(g: Game) -> bool {
+    if g.phase != .Aiming { return false }
+    let t = g.tanks[g.turn.to_u64()]
+    let (blocked, _, _) = barrel_block(g.terrain, t)
+    blocked
+}
+
 /// Launches the weapon's first projectile from the firing tank's muzzle.
 /// A buried tank can still aim and fire; when dirt blocks the barrel the shot
 /// explodes right there (which can damage its owner).

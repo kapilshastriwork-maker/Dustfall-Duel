@@ -272,10 +272,13 @@ test "terrain weapons: falling dirt lands on a tank, never inside it" {
 test "terrain weapons: buried tank aims and fires; blocked barrel hurts owner; drive blocked until cleared" {
     let g = dustfall.sim.Game.new(1)
     assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    assert !g.barrel_blocked()
     assert g.input(dustfall.sim.INPUT_TEST_BURY, true)
     assert g.tanks[0].x == 200 && g.tanks[0].y == 450
     assert body_empty(g.terrain, g.tanks[0])
     assert g.terrain.solid(200, 410) && !g.terrain.solid(200, 430)
+    // The current aim crosses the mound: the barrel-blocked warning flag is on.
+    assert g.barrel_blocked()
     // A buried tank can still aim and change power.
     assert g.input(dustfall.sim.INPUT_RIGHT, true)
     for _ in 0..dustfall.field.AIM_HOLD_STEPS { g.step() }
@@ -296,8 +299,10 @@ test "terrain weapons: buried tank aims and fires; blocked barrel hurts owner; d
     assert g.scores[1] > 0 && g.scores[0] == 0
     let ev = pop_all(mut g)
     assert count_code(ev, dustfall.sim.EVENT_TANK_HIT) == 1
-    // Once the dirt around the tank is cleared, the same step is legal again.
+    // Once the dirt around the tank is cleared, the same step is legal again
+    // and the barrel-blocked warning flag clears.
     g.terrain.fill_rect(140, 380, 270, 455, false)
+    assert !g.barrel_blocked()
     assert g.try_move(1)
     for _ in 0..dustfall.field.MOVE_ANIM_STEPS { g.step() }
     assert g.tanks[0].x == 224

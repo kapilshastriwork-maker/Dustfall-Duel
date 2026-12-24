@@ -173,6 +173,16 @@
   .results-scores .p2 b { margin-left: 0; margin-right: 0.4cqw; }
   .results-scores .vs { color: var(--muted); }
 
+  #barrel-warning {
+    position: absolute; top: 4%; left: 50%; transform: translateX(-50%);
+    display: none; padding: 0.65cqw 1.5cqw; border-radius: 10px;
+    background: rgba(46, 12, 16, 0.94); border: 2px solid #ff6b6b;
+    color: #ffd9d0; font: 800 1.15cqw/1.1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    letter-spacing: 0.12em; white-space: nowrap; z-index: 6; pointer-events: none;
+  }
+  #barrel-warning.show { display: block; }
+  #barrel-warning small { display: block; margin-top: 0.25cqw; font-size: 0.78cqw; letter-spacing: 0.14em; color: #ffb0a3; text-align: center; }
+
   #toast {
     position: absolute; top: 1.4cqw; left: 50%; transform: translateX(-50%);
     padding: 0.55cqw 1.05cqw; border-radius: 99px;
@@ -303,6 +313,7 @@
   <div id="stage">
     <canvas id="view" width="960" height="600" aria-label="Dustfall Duel battlefield"></canvas>
     <div id="banner" aria-live="polite"></div>
+    <div id="barrel-warning" role="alert">BARREL BLOCKED<small>SHOT WILL EXPLODE AT THE BARREL</small></div>
     <div id="floaters" aria-hidden="true"></div>
     <div id="results" hidden>
       <div class="results-card">
