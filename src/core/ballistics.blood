@@ -99,6 +99,14 @@ pub fn Shell.trail_at(s: Shell, i: u32) -> TrailPoint {
 /// Advances one fixed step (1/120 s) with gravity and swept terrain collision.
 pub fn Shell.step(mut s: Shell, terrain: dustfall.terrain.Terrain) -> Outcome {
     if !s.active { return .Flying }
+    // A shell that starts inside solid ground (for example a muzzle pressed into a hill) hits at once.
+    let sx = (s.x >> 16).to_i32()
+    let sy = (s.y >> 16).to_i32()
+    if sx >= 0 && sx < W && sy >= 0 && sy < H && terrain.solid(sx, sy) {
+        s.active = false
+        s.push_trail()
+        return .Impact { x: sx, y: sy }
+    }
     s.vy += GRAVITY_STEP
     // Q16.16 px/s divided by 120 steps/s gives Q16.16 px per step.
     let dx = s.vx / DT_DEN

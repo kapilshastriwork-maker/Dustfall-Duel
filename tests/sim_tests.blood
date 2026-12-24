@@ -1,0 +1,176 @@
+namespace dustfall.tests.sim
+
+priv fn run_until_aiming(mut g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    while g.phase != dustfall.sim.Phase.Aiming && n < 4000 {
+        g.step()
+        n += 1
+    }
+    n
+}
+
+test "sim: firing launches one shell and emits Fired then Exploded" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.load_scenario(0)
+    assert g.phase == .Aiming
+    assert g.player.y == 450 && g.player.x == 200
+    assert g.input(dustfall.sim.INPUT_FIRE, true)
+    assert g.phase == .InFlight
+    assert g.shell.active
+    assert g.shots_fired == 1
+    // A second press while in flight does nothing.
+    assert !g.input(dustfall.sim.INPUT_FIRE, true)
+    assert g.pop_event() == dustfall.sim.EVENT_FIRED
+    assert g.pop_event() == 0
+    let steps = run_until_aiming(mut g)
+    assert steps > 50 && steps < 2000
+    assert g.phase == .Aiming
+    assert g.pop_event() == dustfall.sim.EVENT_EXPLODED
+    assert g.pop_event() == 0
+    // Fixed-point reference landing for scenario 0 (see the ballistics test for the
+    // closed-form check). The Node Wasm check asserts these same numbers.
+    assert g.impact_x == 634
+    assert g.impact_y == 450
+    assert g.crater_px == 1847
+}
+
+test "sim: known scenario 0 shot (angle 45, power 60) crater" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.load_scenario(0)
+    let _ = g.fire()
+    let _ = run_until_aiming(mut g)
+    let cx = g.impact_x
+    let cy = g.impact_y
+    let r = 34
+    // Inside the circle nothing remains; outside (and below the old surface) everything is still solid.
+    let y = cy - r - 1
+    while y <= cy + r + 1 {
+        let x = cx - r - 1
+        while x <= cx + r + 1 {
+            let dx = x - cx
+            let dy = y - cy
+            let inside = dx * dx + dy * dy <= r * r
+            if y >= 450 {
+                if inside { assert !g.terrain.solid(x, y) } else { assert g.terrain.solid(x, y) }
+            }
+            x += 1
+        }
+        y += 1
+    }
+    assert !g.terrain.solid(cx, cy)
+    // Roughly half of the 34 px circle lies below the old flat surface.
+    assert g.crater_px > 1700 && g.crater_px < 2000
+}
+
+test "sim: aiming keys change angle and power with clamps" {
+    let g = dustfall.sim.Game.new(7)
+    assert g.load_scenario(0)
+    assert g.angle == 45 && g.power == 60
+    // Hold Left: one degree every 2 steps.
+    assert g.input(dustfall.sim.INPUT_LEFT, true)
+    g.step()
+    assert g.angle == 45
+    g.step()
+    assert g.angle == 44
+    assert g.player.aim == 44
+    for _ in 0..200 {
+        g.step()
+    }
+    assert g.angle == 0
+    assert g.player.aim == 0
+    let _ = g.input(dustfall.sim.INPUT_LEFT, false)
+    // Hold Right to the top clamp.
+    let _ = g.input(dustfall.sim.INPUT_RIGHT, true)
+    for _ in 0..400 {
+        g.step()
+    }
+    assert g.angle == 180
+    let _ = g.input(dustfall.sim.INPUT_RIGHT, false)
+    // Power up to 100, then down to 0.
+    let _ = g.input(dustfall.sim.INPUT_POWER_UP, true)
+    for _ in 0..300 {
+        g.step()
+    }
+    assert g.power == 100
+    let _ = g.input(dustfall.sim.INPUT_POWER_UP, false)
+    let _ = g.input(dustfall.sim.INPUT_POWER_DOWN, true)
+    for _ in 0..300 {
+        g.step()
+    }
+    assert g.power == 0
+    let _ = g.input(dustfall.sim.INPUT_POWER_DOWN, false)
+    // Aim keys do nothing while a shell is in flight.
+    g.angle = 45
+    g.power = 60
+    let _ = g.fire()
+    let _ = g.input(dustfall.sim.INPUT_RIGHT, true)
+    g.step()
+    g.step()
+    assert g.angle == 45
+}
+
+test "sim: spark burst spawns, flies and expires" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.load_scenario(0)
+    let _ = g.fire()
+    while g.phase == .InFlight {
+        g.step()
+    }
+    // Explosion just happened: a full burst is alive and the shell trail is kept for the blast.
+    assert g.phase == .Blast
+    assert g.particles.len() == 96
+    assert g.shell.trail_len > 2
+    let first_x = g.particles[0].x
+    let first_y = g.particles[0].y
+    g.step()
+    assert g.particles[0].x != first_x || g.particles[0].y != first_y
+    // Blast settle ends, trail clears, particles keep fading.
+    let _ = run_until_aiming(mut g)
+    assert g.phase == .Aiming
+    assert g.shell.trail_len == 0
+    for _ in 0..140 {
+        g.step()
+    }
+    assert g.particles.len() == 0
+}
+
+test "sim: new map keeps two tanks resting on fresh terrain" {
+    let g = dustfall.sim.Game.new(99)
+    let h0 = g.terrain.hash()
+    let _ = g.pop_event()
+    assert g.input(dustfall.sim.INPUT_NEW_MAP, true)
+    assert g.map_index == 1
+    assert g.terrain.hash() != h0
+    assert g.pop_event() == dustfall.sim.EVENT_NEW_MAP
+    assert g.phase == .Aiming
+    assert g.angle == 45 && g.power == 70
+    assert g.player.y == g.terrain.surface_y(g.player.x)
+    assert g.enemy.y == g.terrain.surface_y(g.enemy.x)
+    assert g.player.x >= 110 && g.player.x <= 180
+    assert g.enemy.x >= 780 && g.enemy.x <= 850
+    assert g.player.y >= 250 && g.player.y <= 530
+    // Same seed sequence reproduces the same map: a second game with seed 99 gets the same first map.
+    let g2 = dustfall.sim.Game.new(99)
+    assert g2.terrain.hash() == h0
+}
+
+test "sim: scenario 1 fast horizontal shot hits the 1 px wall" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.load_scenario(1)
+    assert g.angle == 0 && g.power == 100
+    let _ = g.fire()
+    let _ = run_until_aiming(mut g)
+    assert g.impact_x == 300
+    assert g.impact_y >= 440 && g.impact_y <= 446
+    // The wall above and below the crater still stands.
+    assert g.terrain.solid(300, 100)
+    assert g.terrain.solid(300, 500)
+    assert !g.terrain.solid(300, g.impact_y)
+}
+
+test "sim: unknown input actions are ignored" {
+    let g = dustfall.sim.Game.new(1)
+    assert !g.input(0, true)
+    assert !g.input(99, true)
+    assert g.pending_events() == 0
+}
