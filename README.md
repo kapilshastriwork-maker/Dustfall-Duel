@@ -74,7 +74,7 @@ enable sound.
   - **Vortex** — implodes after 24 steps, pulling nearby tanks and loose dirt
     toward its centre (65 pts, cap 65).
   - **Echo** — explodes, then explodes again at the same spot 30 steps later
-    (70 each, cap 140).
+    (55 each, cap 110).
   - **Meteor Call** — marks the impact, waits 120 steps, then seeded meteors
     fall around it (100 pts total, cap 100).
 - **Terrain edge rules:** added dirt never overwrites a tank or moves it

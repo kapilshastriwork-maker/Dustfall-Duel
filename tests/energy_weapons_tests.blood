@@ -113,7 +113,8 @@ test "energy weapons: Batch C data is named, implemented and fully non-preview" 
     assert seek.behaviour == dustfall.weapons.BEH_HOMING && seek.points == 75 && seek.cap == 75
     assert shove.behaviour == dustfall.weapons.BEH_KNOCKBACK && shove.points == 45 && shove.cap == 45
     assert vortex.behaviour == dustfall.weapons.BEH_VORTEX && vortex.points == 65 && vortex.cap == 65
-    assert echo.behaviour == dustfall.weapons.BEH_ECHO && echo.points == 70 && echo.cap == 140
+    assert echo.behaviour == dustfall.weapons.BEH_ECHO && echo.points == 55 && echo.cap == 110
+    assert meteor.score_radius == 68
     assert meteor.behaviour == dustfall.weapons.BEH_METEOR && meteor.points == 100 && meteor.cap == 100
     assert cinder.p1 == 10 && cinder.p2 == 160 && cinder.p3 == 140 && cinder.p4 == 36 && cinder.p5 == 26
     assert sky.p1 == 80 && sky.p2 == 14 && sky.p3 == 420 && sky.p4 == 24
@@ -424,17 +425,17 @@ test "energy weapons: Echo explodes twice at the same spot" {
     assert count_exploded(ev, 18) == 2
 }
 
-test "energy weapons: Echo second blast after 30 steps, capped at 140" {
+test "energy weapons: Echo second blast after 30 steps, capped at 110" {
     let h = dustfall.sim.Game.new(1)
     assert h.setup_range(dustfall.weapons.W_ECHO, 200, 700, 45, 60, 0, 450)
     h.test_impact(dustfall.weapons.W_ECHO, 700, 450)
     assert h.phase == .InFlight && active_effects(h) == 1
     assert h.effects[0].kind == dustfall.proj.EK_ECHO && h.effects[0].timer == 30
-    assert h.scores[0] == 70 && h.scores[1] == 0
+    assert h.scores[0] == 55 && h.scores[1] == 0
     for _ in 0..29 { h.step() }
-    assert h.scores[0] == 70
+    assert h.scores[0] == 55
     h.step()
-    assert h.scores[0] == 140 && h.scores[1] == 0
+    assert h.scores[0] == 110 && h.scores[1] == 0
     let _ = run_until_turn_end(mut h)
     assert h.phase == .Aiming && active_effects(h) == 0
     let ev = pop_all(mut h)
@@ -522,7 +523,7 @@ test "energy weapons: Batch C per-turn point caps" {
     g.do_blast(dustfall.weapons.W_ECHO, 0, 700, 450)
     g.do_blast(dustfall.weapons.W_ECHO, 0, 700, 450)
     g.do_blast(dustfall.weapons.W_ECHO, 0, 700, 450)
-    assert g.scores[0] == 140
+    assert g.scores[0] == 110
     g.scores = [0u32, 0u32]
     g.turn_award = [0u32, 0u32]
     g.do_blast(dustfall.weapons.W_METEOR_CALL, 0, 700, 450)

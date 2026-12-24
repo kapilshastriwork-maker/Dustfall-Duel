@@ -161,10 +161,10 @@ Before calling a change done: `blood check`, `blood lint`,
       dirt, pulls loose dirt cells within 80 px up to 36 px toward the centre
       and pulls nearby tanks within 170 px up to 36 px inward (same collision
       rules as Shove), then scores under the 65 cap.
-    - **Echo** (70 pts / cap 140 / r32 / sr56, `BEH_ECHO`): blasts immediately
+    - **Echo** (55 pts / cap 110 / r32 / sr56, `BEH_ECHO`): blasts immediately
       and queues `EK_ECHO` for a second identical blast at the same spot after
-      30 steps (70 + 70 capped at 140).
-    - **Meteor Call** (100 pts / cap 100 / r58 / sr80, `BEH_METEOR`): marks the
+      30 steps (55 + 55 capped at 110).
+    - **Meteor Call** (100 pts / cap 100 / r58 / sr68, `BEH_METEOR`): marks the
       impact, waits 120 steps (`EK_METEOR`), then drops 4 seeded secondary
       meteors (radius 16, scattered within 26 px via game RNG) and the main
       meteor at the mark (radius 58); all damage shares the 100 cap.
@@ -314,7 +314,7 @@ experiments/capability/    Phase 1 capability probes (separate packages, not par
 | Seeker homing + can miss | `Seeker homes toward the opponent and can still miss` (impact 634→734, 19 pts; backwards leaves field in 73 steps) | fingerprint + backwards miss |
 | Shove pushes, low damage | `Shove blast and push near target` (32 pts, 700→736), `Shove push stays in field and stops before dirt`, `Shove never overlaps tanks and pushes off ledges` | fingerprint + push 736/wall 713 + ledge/two-tank rules via VM |
 | Vortex pulls tanks and loose dirt | `Vortex implodes after a 24-step delay` (hash `0x4C67CCE5EFAA38E8`), `Vortex pulls close tanks without overlap and stops at dirt`, `Vortex pulls loose dirt to its center` (all cells pulled to x=400), `Vortex pulls a tank off a ledge and it falls` | fingerprint + 24-step delay + wall 687 + pair 447/500 |
-| Echo double blast | `Echo explodes twice at the same spot` (234 steps, hash `0x072C9FC9F48A08C8`), `Echo second blast after 30 steps, capped at 140` | fingerprint + 70/70/140 at 29/30 steps |
+| Echo double blast | `Echo explodes twice at the same spot` (234 steps, hash `0x072C9FC9F48A08C8`), `Echo second blast after 30 steps, capped at 110` | fingerprint + 55/55/110 at 29/30 steps |
 | Meteor Call mark + seeded meteors | `Meteor Call marks, waits 120 steps, then seeded meteors fall around it` (324 steps, 5 blasts, hash `0x620739308D339B30`), `Meteor Call delay and cap 100` | fingerprint + 0/0/100 delay + 5 blasts + total damage 100 |
 | Hard time limits | `hard time limits Cinder Flow and Sky Lance`, `Arc Coil and Seeker`, `Shove and Vortex`, `Echo and Meteor Call` (<800 steps, no leftovers) | full-match all-20 step bound + blocked loop; VM covers limits |
 | Per-turn caps for multi-hit/delayed | `Batch C per-turn point caps` + delay/cap checks above | delay/cap checks above + full match |

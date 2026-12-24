@@ -118,8 +118,8 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
     && s15.beh === 10 && s15.points === 75 && s15.cap === 75
     && s16.beh === 11 && s16.points === 45 && s16.cap === 45
     && s17.beh === 12 && s17.points === 65 && s17.cap === 65
-    && s18.beh === 13 && s18.points === 70 && s18.cap === 140
-    && s19.beh === 14 && s19.points === 100 && s19.cap === 100,
+    && s18.beh === 13 && s18.points === 55 && s18.cap === 110
+    && s19.beh === 14 && s19.points === 100 && s19.cap === 100 && s19.score === 68,
     JSON.stringify({ s12, s13, s14, s15, s16, s17, s18, s19 }));
 }
 
@@ -418,7 +418,7 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   advance(h, 1); const sky80 = hudOf(h).scores[0];
   stepUntilTurnEnd(h);
   check('Sky Lance: no damage during 80-step warning, 90 on strike (Wasm)', skyPre === 0 && sky79 === 0 && sky80 === 90 && hudOf(h).scores[1] === 0 && debugOf(h).fx === 0, `${skyPre}/${sky79}/${sky80}`);
-  // Echo: 70 now, 70 after 30 steps, cap 140.
+  // Echo: 55 now, 55 after 30 steps, cap 110.
   e.df_test_setup(h, 18, 200, 700, 45, 60, 0);
   e.df_test_impact(h, 18, 700, 450);
   const echo0 = hudOf(h).scores[0];
@@ -426,7 +426,7 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   advance(h, 1); const echo30 = hudOf(h).scores[0];
   stepUntilTurnEnd(h);
   const echoEv = drain(h);
-  check('Echo: 70 now + 70 after 30 steps = 140 cap (Wasm)', echo0 === 70 && echo29 === 70 && echo30 === 140 && hudOf(h).scores[1] === 0 && echoEv.filter(x => x.code === 2).length === 2 && echoEv.filter(x => x.code === 4).length === 2, `${echo0}/${echo29}/${echo30}`);
+  check('Echo: 55 now + 55 after 30 steps = 110 cap (Wasm)', echo0 === 55 && echo29 === 55 && echo30 === 110 && hudOf(h).scores[1] === 0 && echoEv.filter(x => x.code === 2).length === 2 && echoEv.filter(x => x.code === 4).length === 2, `${echo0}/${echo29}/${echo30}`);
   // Vortex: 24-step delay, 65 damage.
   e.df_test_setup(h, 17, 200, 700, 45, 60, 0);
   e.df_test_impact(h, 17, 700, 450);
