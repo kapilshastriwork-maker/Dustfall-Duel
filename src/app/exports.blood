@@ -1,0 +1,111 @@
+/// Wasm ABI for the browser host: every export is prefixed `df_`.
+/// The host only passes input actions, whole 120 Hz step counts, a pixel buffer
+/// and reads back HUD bits/events. No game rules live in JavaScript.
+namespace dustfall.exports
+
+struct Session {
+    game: dustfall.sim.Game
+}
+
+/// Creates a game for `seed`; returns an opaque handle (0 is never valid).
+@export("df_new")
+pub fn df_new(seed: u64) -> u64 {
+    std.hot.box_new<Session>(Session { game: dustfall.sim.Game.new(seed) })
+}
+
+/// Frees a game handle.
+@export("df_free")
+pub fn df_free(handle: u64) -> bool {
+    std.hot.try_box_drop<Session>(handle)
+}
+
+/// Input action (1 left, 2 right, 3 power up, 4 power down, 5 fire, 6 new map), `down` = pressed.
+@export("df_input")
+pub fn df_input(handle: u64, action: u32, down: bool) -> bool {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.game.input(action, down)
+}
+
+/// Advances the simulation by `steps` fixed 120 Hz steps (capped at 32 per call).
+@export("df_step")
+pub fn df_step(handle: u64, steps: u32) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    let n = if steps > 32 { 32u32 } else { steps }
+    let i: u32 = 0
+    while i < n {
+        s.game.step()
+        i += 1
+    }
+    n
+}
+
+/// Pops the next event code (1 Fired, 2 Exploded, 3 NewMap), or 0 when empty.
+@export("df_pop_event")
+pub fn df_pop_event(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.game.pop_event()
+}
+
+/// Packed HUD state: bits 0..7 angle, 8..15 power, 16..17 phase (0 Aiming, 1 InFlight, 2 Blast).
+@export("df_hud")
+pub fn df_hud(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    let phase_tag: u32 = match s.game.phase {
+        .Aiming => 0,
+        .InFlight => 1,
+        .Blast => 2,
+    }
+    s.game.angle.to_u32() | (s.game.power.to_u32() << 8) | (phase_tag << 16)
+}
+
+/// Renders the current frame into `out` (960 * 600 * 4 RGBA bytes). Returns bytes written.
+@export("df_render")
+pub fn df_render(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    dustfall.render.draw(s.game, mut out)
+}
+
+/// FNV-1a hash of the terrain mask (identity for tests and debugging).
+@export("df_terrain_hash")
+pub fn df_terrain_hash(handle: u64) -> u64 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u64 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.game.terrain.hash()
+}
+
+/// Debug/test pack: phase (bits 0..1), impact x (2..11), impact y (12..21), crater pixels (22..37).
+@export("df_debug")
+pub fn df_debug(handle: u64) -> u64 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u64 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    let phase_tag: u64 = match s.game.phase {
+        .Aiming => 0,
+        .InFlight => 1,
+        .Blast => 2,
+    }
+    phase_tag
+        | (s.game.impact_x.to_u64() << 2)
+        | (s.game.impact_y.to_u64() << 12)
+        | (s.game.crater_px.to_u64() << 22)
+}
+
+/// True when terrain cell `(x, y)` is solid (for the Node Wasm checks).
+@export("df_debug_solid")
+pub fn df_debug_solid(handle: u64, x: i32, y: i32) -> bool {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.game.terrain.solid(x, y)
+}
+
+/// Loads a fixed test scenario (0 = known shot, 1 = 1 px wall). Test/debug only.
+@export("df_test_scenario")
+pub fn df_test_scenario(handle: u64, id: u32) -> bool {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.game.load_scenario(id)
+}

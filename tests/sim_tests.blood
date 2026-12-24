@@ -168,6 +168,16 @@ test "sim: scenario 1 fast horizontal shot hits the 1 px wall" {
     assert !g.terrain.solid(300, g.impact_y)
 }
 
+test "sim: known new-game terrain for seed 1234" {
+    // Cross-checked against the Wasm build in tools/wasm-check.mjs.
+    let g = dustfall.sim.Game.new(1234)
+    assert g.player.x == 155 && g.player.y == 440
+    assert g.enemy.x == 782 && g.enemy.y == 430
+    assert g.terrain.hash() == 0x99E35D67926372FD
+    assert g.angle == 45 && g.power == 70
+    assert g.phase == .Aiming
+}
+
 test "sim: unknown input actions are ignored" {
     let g = dustfall.sim.Game.new(1)
     assert !g.input(0, true)

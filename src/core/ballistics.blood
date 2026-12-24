@@ -91,9 +91,10 @@ pub fn Shell.push_trail(mut s: Shell) {
 }
 
 /// Trail point where `i == 0` is the oldest kept point.
+/// `trail_head` always marks the oldest point: it stays 0 until the ring wraps,
+/// then advances with every new point.
 pub fn Shell.trail_at(s: Shell, i: u32) -> TrailPoint {
-    let start = (s.trail_head + TRAIL_CAP - s.trail_len) % TRAIL_CAP
-    s.trail[((start + i) % TRAIL_CAP).to_u64()]
+    s.trail[((s.trail_head + i) % TRAIL_CAP).to_u64()]
 }
 
 /// Advances one fixed step (1/120 s) with gravity and swept terrain collision.

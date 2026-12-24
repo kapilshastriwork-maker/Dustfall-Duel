@@ -1,0 +1,455 @@
+/// Software pixel renderer for the 960x600 logical field (RGBA, 4 bytes per pixel).
+/// Pure integer math; writes straight into the Wasm pixel buffer the host blits.
+/// Look: neon dusk — indigo gradient sky, stars, two ridge silhouettes, layered
+/// soil with a lit rim, teal/coral tanks, glowing additive trail and sparks.
+namespace dustfall.render
+
+const W: i32 = 960
+const H: i32 = 600
+/// 960 * 600 * 4 bytes.
+pub const FRAME_BYTES: u32 = 2304000
+
+pub fn draw(g: dustfall.sim.Game, mut out: [u8]) -> u32 {
+    if out.len() < FRAME_BYTES.to_u64() { return 0u32 }
+    draw_sky(mut out)
+    draw_stars(mut out)
+    draw_ridges(mut out)
+    draw_terrain(g, mut out)
+    draw_tank(mut out, g.player, g.angle)
+    draw_tank(mut out, g.enemy, g.enemy.aim)
+    draw_shell_and_trail(g, mut out)
+    draw_blast(g, mut out)
+    draw_particles(g, mut out)
+    FRAME_BYTES
+}
+
+// ------------------------------------------------------------------ sky ----
+
+priv fn draw_sky(mut out: [u8]) {
+    let y: i32 = 0
+    while y < H {
+        let (r, gr, b) = sky_row(y)
+        let ru = r.to_u8()
+        let gu = gr.to_u8()
+        let bu = b.to_u8()
+        let i = (y * W * 4).to_u64()
+        let x: i32 = 0
+        while x < W {
+            out[i] = ru
+            out[i + 1u64] = gu
+            out[i + 2u64] = bu
+            out[i + 3u64] = 255u8
+            i += 4
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Night gradient: deep indigo at the top to a dusk violet glow near the horizon.
+priv fn sky_row(y: i32) -> (i32, i32, i32) {
+    if y < 300 {
+        (8 + (36 * y) / 300, 8 + (12 * y) / 300, 32 + (50 * y) / 300)
+    } else {
+        let t = y - 300
+        (44 + (62 * t) / 300, 20 + (20 * t) / 300, 82 + (24 * t) / 300)
+    }
+}
+
+priv fn draw_stars(mut out: [u8]) {
+    let rng = dustfall.rng.Rng.new(0x57A125)
+    let i: u32 = 0
+    while i < 120 {
+        let x = rng.below(960).to_i32()
+        let y = rng.below(370).to_i32()
+        let b = 90 + rng.below(150).to_i32()
+        put(mut out, x, y, b, b, min_i32(255, b + 24))
+        if rng.below(8) == 0 {
+            let d = b / 2
+            put(mut out, x - 1, y, d, d, min_i32(255, d + 20))
+            put(mut out, x + 1, y, d, d, min_i32(255, d + 20))
+            put(mut out, x, y - 1, d, d, min_i32(255, d + 20))
+            put(mut out, x, y + 1, d, d, min_i32(255, d + 20))
+        }
+        i += 1
+    }
+}
+
+priv fn draw_ridges(mut out: [u8]) {
+    // Far ridge: dark violet, slow hills.
+    ridge_layer(mut out, 0xA11CE, 160, 7, 372, 56, 26, 20, 58)
+    // Near ridge: deeper indigo, slightly taller and closer.
+    ridge_layer(mut out, 0xB0B5, 110, 10, 414, 44, 19, 14, 46)
+}
+
+priv fn ridge_layer(mut out: [u8], seed: u64, step: i32, count: u32, base: i32, amp: i32, r: i32, gr: i32, b: i32) {
+    let rng = dustfall.rng.Rng.new(seed)
+    let ctrl = [0i32; 16]
+    let i: u32 = 0
+    while i <= count {
+        ctrl[i.to_u64()] = rng.range_i32(-amp, amp)
+        i += 1
+    }
+    let ru = r.to_u8()
+    let gu = gr.to_u8()
+    let bu = b.to_u8()
+    let x: i32 = 0
+    while x < W {
+        let ci = x / step
+        let t = x - ci * step
+        // Smoothstep interpolation in 0..65536.
+        let s = (t.to_i64() * 65536) / step.to_i64()
+        let s2 = (s * s) / 65536
+        let w = 3 * s2 - (2 * s2 * s) / 65536
+        let a = ctrl[ci.to_u64()].to_i64()
+        let c = ctrl[(ci + 1).to_u64()].to_i64()
+        let n = a + ((c - a) * w) / 65536
+        let top = base - n.to_i32()
+        let y = top
+        while y < H {
+            let idx = ((y * W + x) * 4).to_u64()
+            out[idx] = ru
+            out[idx + 1u64] = gu
+            out[idx + 2u64] = bu
+            out[idx + 3u64] = 255u8
+            y += 1
+        }
+        x += 1
+    }
+}
+
+// -------------------------------------------------------------- terrain ----
+
+priv fn draw_terrain(g: dustfall.sim.Game, mut out: [u8]) {
+    let x: i32 = 0
+    while x < W {
+        let top: i32 = -1
+        let y: i32 = 0
+        while y < H {
+            let mi = (y * W + x).to_u64()
+            if g.terrain.mask[mi] != 0 {
+                if top < 0 { top = y }
+                let depth = y - top
+                let (sr, sg, sb): (i32, i32, i32) = if depth == 0 {
+                    (255, 208, 138)
+                } else if depth == 1 {
+                    (234, 156, 106)
+                } else {
+                    // Side exposure brightens soil that faces an open tunnel or the field edge.
+                    let left_open = x == 0 || g.terrain.mask[mi - 1u64] == 0
+                    let right_open = x == W - 1 || g.terrain.mask[mi + 1u64] == 0
+                    let (br, bg, bb) = soil_color(depth)
+                    // Fine speckle grain from an integer hash (kept inside i64 with a 32-bit mask).
+                    let h1 = (x.to_i64() * 374761393 + y.to_i64() * 668265263) & 0xFFFFFFFF
+                    let h2 = ((h1 ^ (h1 >> 13)) * 1274126177) & 0xFFFFFFFF
+                    let grain = ((h2 >> 8) & 7).to_i32() - 3
+                    if left_open || right_open {
+                        (br + grain + 34, bg + grain + 24, bb + grain + 14)
+                    } else {
+                        (br + grain, bg + grain, bb + grain)
+                    }
+                }
+                let idx = mi * 4u64
+                out[idx] = clamp_u8(sr)
+                out[idx + 1u64] = clamp_u8(sg)
+                out[idx + 2u64] = clamp_u8(sb)
+                out[idx + 3u64] = 255u8
+            }
+            y += 1
+        }
+        x += 1
+    }
+}
+
+/// Layered soil palette by depth below the local surface.
+priv fn soil_color(depth: i32) -> (i32, i32, i32) {
+    if depth <= 9 {
+        (158, 98, 82)
+    } else if depth <= 15 {
+        // topsoil -> subsoil
+        let t = depth - 10
+        (158 - (46 * t) / 6, 98 - (30 * t) / 6, 82 + (10 * t) / 6)
+    } else if depth <= 50 {
+        // subsoil with faint strata bands
+        if (depth / 7) % 2 == 0 { (112, 68, 94) } else { (104, 62, 88) }
+    } else if depth <= 62 {
+        // subsoil -> bedrock
+        let t = depth - 51
+        (104 - (44 * t) / 11, 62 - (18 * t) / 11, 88 - (4 * t) / 11)
+    } else {
+        (60, 44, 84)
+    }
+}
+
+// ---------------------------------------------------------------- tanks ----
+
+/// Draws one original "dune buggy" gun platform resting on its ground row.
+priv fn draw_tank(mut out: [u8], t: dustfall.tank.Tank, aim: i32) {
+    let cx = t.x
+    let bottom = t.y - 1
+    let (br, bg, bb): (i32, i32, i32) = if t.color == 0 { (34, 190, 184) } else { (236, 88, 112) }
+    let accent_r = 255
+    let accent_g = 196
+    let accent_b = 92
+
+    // Tracks.
+    let dy: i32 = 0
+    while dy <= 8 {
+        let hw = if dy == 0 || dy == 8 { 22 } else { 25 }
+        let x = cx - hw
+        while x <= cx + hw {
+            put(mut out, x, bottom - 8 + dy, 26, 28, 44)
+            x += 1
+        }
+        dy += 1
+    }
+    // Tread notches.
+    let tx = cx - 20
+    while tx <= cx + 20 {
+        put(mut out, tx, bottom - 8, 62, 66, 98)
+        put(mut out, tx, bottom - 7, 62, 66, 98)
+        put(mut out, tx, bottom - 2, 62, 66, 98)
+        put(mut out, tx, bottom - 1, 62, 66, 98)
+        tx += 5
+    }
+    // Wheels.
+    fill_circle(mut out, cx - 15, bottom - 4, 3, 98, 102, 138)
+    fill_circle(mut out, cx - 5, bottom - 4, 3, 98, 102, 138)
+    fill_circle(mut out, cx + 5, bottom - 4, 3, 98, 102, 138)
+    fill_circle(mut out, cx + 15, bottom - 4, 3, 98, 102, 138)
+    fill_circle(mut out, cx - 15, bottom - 4, 1, 40, 42, 64)
+    fill_circle(mut out, cx - 5, bottom - 4, 1, 40, 42, 64)
+    fill_circle(mut out, cx + 5, bottom - 4, 1, 40, 42, 64)
+    fill_circle(mut out, cx + 15, bottom - 4, 1, 40, 42, 64)
+
+    // Hull: a chamfered block, brighter on the left, darker on the right.
+    let hull_top = bottom - 17
+    let row: i32 = 0
+    while row <= 8 {
+        let y = hull_top + row
+        let hw = 15 + (row * 7) / 8
+        let x = cx - hw
+        while x <= cx + hw {
+            let r = if row == 0 {
+                min_i32(255, br + 48)
+            } else if x < cx - 6 {
+                min_i32(255, br + 20)
+            } else if x > cx + 10 {
+                max_i32(0, br - 30)
+            } else {
+                br
+            }
+            let gr = if row == 0 {
+                min_i32(255, bg + 48)
+            } else if x < cx - 6 {
+                min_i32(255, bg + 20)
+            } else if x > cx + 10 {
+                max_i32(0, bg - 32)
+            } else {
+                bg
+            }
+            let b = if row == 0 {
+                min_i32(255, bb + 42)
+            } else if x < cx - 6 {
+                min_i32(255, bb + 16)
+            } else if x > cx + 10 {
+                max_i32(0, bb - 26)
+            } else {
+                bb
+            }
+            put(mut out, x, y, r, gr, b)
+            x += 1
+        }
+        row += 1
+    }
+    // A darker belt line between hull and tracks.
+    let bx = cx - 21
+    while bx <= cx + 21 {
+        put(mut out, bx, bottom - 8, max_i32(0, br - 40), max_i32(0, bg - 40), max_i32(0, bb - 36))
+        bx += 1
+    }
+
+    // Barrel: dark outline pass, steel pass, then an amber tip band.
+    let px = cx
+    let py = t.y - 21
+    let cos_a = dustfall.trig.cos_q16(aim)
+    let sin_a = dustfall.trig.sin_q16(aim)
+    let len = dustfall.tank.BARREL_LEN
+    let steps = len * 4
+    let i: i32 = 0
+    while i <= steps {
+        let ox = ((cos_a * i.to_i64()) / 4) >> 16
+        let oy = ((sin_a * i.to_i64()) / 4) >> 16
+        fill_circle(mut out, px + ox.to_i32(), py - oy.to_i32(), 3, 30, 32, 52)
+        i += 1
+    }
+    i = 0
+    while i <= steps {
+        let ox = ((cos_a * i.to_i64()) / 4) >> 16
+        let oy = ((sin_a * i.to_i64()) / 4) >> 16
+        let tip = i > steps - 20
+        if tip {
+            fill_circle(mut out, px + ox.to_i32(), py - oy.to_i32(), 2, accent_r, accent_g, accent_b)
+        } else {
+            fill_circle(mut out, px + ox.to_i32(), py - oy.to_i32(), 2, 196, 202, 226)
+        }
+        i += 1
+    }
+
+    // Turret dome.
+    fill_circle(mut out, cx, py, 9, 28, 30, 48)
+    fill_circle(mut out, cx, py, 8, br, bg, bb)
+    fill_circle(mut out, cx - 2, py - 2, 3, min_i32(255, br + 46), min_i32(255, bg + 46), min_i32(255, bb + 40))
+    // Glowing sensor light.
+    fill_circle(mut out, cx + 3, py, 2, 255, 244, 208)
+    add_circle(mut out, cx + 3, py, 5, 255, 220, 150, 70)
+}
+
+// ----------------------------------------------------- shell and effects ----
+
+priv fn draw_shell_and_trail(g: dustfall.sim.Game, mut out: [u8]) {
+    if g.phase != .InFlight && g.phase != .Blast { return }
+    let n = g.shell.trail_len
+    if n > 0 {
+        let ni = n.to_i32()
+        let i: i32 = 0
+        while i < ni {
+            let tp = g.shell.trail_at(i.to_u32())
+            let tx = (tp.x >> 16).to_i32()
+            let ty = (tp.y >> 16).to_i32()
+            let k = i + 1
+            let a = 36 + (k * 170) / ni
+            let r = 255 - (k * 100) / ni
+            let gr = 150 + (k * 85) / ni
+            let b = 70 + (k * 185) / ni
+            add_circle(mut out, tx, ty, 2, r, gr, b, a)
+            if k + 5 > ni {
+                add_circle(mut out, tx, ty, 5, r, gr, b, a / 3)
+            }
+            i += 1
+        }
+    }
+    if g.phase == .InFlight {
+        let sx = g.shell.px()
+        let sy = g.shell.py()
+        add_circle(mut out, sx, sy, 9, 70, 150, 255, 64)
+        add_circle(mut out, sx, sy, 4, 130, 220, 255, 150)
+        add_circle(mut out, sx, sy, 2, 255, 255, 255, 255)
+    }
+}
+
+priv fn draw_blast(g: dustfall.sim.Game, mut out: [u8]) {
+    if g.phase != .Blast { return }
+    let age = g.blast_steps.to_i32()
+    let total = dustfall.field.BLAST_STEPS.to_i32()
+    let left = total - age
+    // Impact flash.
+    if age < 12 {
+        add_circle(mut out, g.impact_x, g.impact_y, 20 - age, 255, 214, 150, 170 - age * 12)
+    }
+    // Expanding shockwave ring.
+    let radius = 8 + (age * 3) / 2
+    let alpha = (200 * left) / total
+    let i: i32 = 0
+    while i < 96 {
+        let deg = (i * 360) / 96
+        let ox = ((dustfall.trig.cos_deg(deg) * radius.to_i64()) >> 16).to_i32()
+        let oy = ((dustfall.trig.sin_deg(deg) * radius.to_i64()) >> 16).to_i32()
+        add_px(mut out, g.impact_x + ox, g.impact_y + oy, 255, 190, 120, alpha)
+        add_px(mut out, g.impact_x + ox + 1, g.impact_y + oy, 255, 170, 100, alpha / 2)
+        add_px(mut out, g.impact_x + ox, g.impact_y + oy + 1, 255, 170, 100, alpha / 2)
+        i += 1
+    }
+}
+
+priv fn draw_particles(g: dustfall.sim.Game, mut out: [u8]) {
+    for p in g.particles {
+        if p.life > 0 {
+            let x = (p.x >> 16).to_i32()
+            let y = (p.y >> 16).to_i32()
+            let k = (p.life.to_i32() * 255) / p.max_life.to_i32()
+            let (r, gr, b) = particle_color(p.color)
+            if p.size >= 2 {
+                add_circle(mut out, x, y, 2, r, gr, b, k)
+                add_px(mut out, x, y, 255, 255, 240, k)
+            } else {
+                add_px(mut out, x, y, r, gr, b, k)
+                add_px(mut out, x + 1, y, r, gr, b, k / 3)
+                add_px(mut out, x - 1, y, r, gr, b, k / 3)
+                add_px(mut out, x, y + 1, r, gr, b, k / 3)
+                add_px(mut out, x, y - 1, r, gr, b, k / 3)
+            }
+        }
+    }
+}
+
+priv fn particle_color(color: u8) -> (i32, i32, i32) {
+    if color == 0 { (255, 172, 72) }
+    else if color == 1 { (255, 92, 172) }
+    else if color == 2 { (112, 220, 255) }
+    else { (255, 240, 210) }
+}
+
+// --------------------------------------------------------- pixel helpers ----
+
+priv fn put(mut out: [u8], x: i32, y: i32, r: i32, g: i32, b: i32) {
+    if x < 0 || x >= W || y < 0 || y >= H { return }
+    let i = ((y * W + x) * 4).to_u64()
+    out[i] = clamp_u8(r)
+    out[i + 1u64] = clamp_u8(g)
+    out[i + 2u64] = clamp_u8(b)
+    out[i + 3u64] = 255u8
+}
+
+/// Additive pixel write: adds `c * a / 255` to each channel, saturating at 255.
+priv fn add_px(mut out: [u8], x: i32, y: i32, r: i32, g: i32, b: i32, a: i32) {
+    if x < 0 || x >= W || y < 0 || y >= H || a <= 0 { return }
+    let i = ((y * W + x) * 4).to_u64()
+    let nr = out[i].to_i32() + (r * a) / 255
+    let ng = out[i + 1u64].to_i32() + (g * a) / 255
+    let nb = out[i + 2u64].to_i32() + (b * a) / 255
+    out[i] = if nr > 255 { 255u8 } else { nr.to_u8() }
+    out[i + 1u64] = if ng > 255 { 255u8 } else { ng.to_u8() }
+    out[i + 2u64] = if nb > 255 { 255u8 } else { nb.to_u8() }
+}
+
+priv fn fill_circle(mut out: [u8], cx: i32, cy: i32, radius: i32, r: i32, g: i32, b: i32) {
+    let r2 = radius * radius
+    let dy = -radius
+    while dy <= radius {
+        let dx = -radius
+        while dx <= radius {
+            if dx * dx + dy * dy <= r2 {
+                put(mut out, cx + dx, cy + dy, r, g, b)
+            }
+            dx += 1
+        }
+        dy += 1
+    }
+}
+
+/// Soft additive glow: alpha falls off linearly from the center.
+priv fn add_circle(mut out: [u8], cx: i32, cy: i32, radius: i32, r: i32, g: i32, b: i32, alpha: i32) {
+    if alpha <= 0 || radius <= 0 { return }
+    let r2 = radius * radius
+    let dy = -radius
+    while dy <= radius {
+        let dx = -radius
+        while dx <= radius {
+            let d2 = dx * dx + dy * dy
+            if d2 <= r2 {
+                let a = (alpha * (r2 - d2 + 1)) / (r2 + 1)
+                add_px(mut out, cx + dx, cy + dy, r, g, b, a + alpha / 4)
+            }
+            dx += 1
+        }
+        dy += 1
+    }
+}
+
+priv fn clamp_u8(v: i32) -> u8 {
+    if v < 0 { 0u8 } else if v > 255 { 255u8 } else { v.to_u8() }
+}
+
+priv fn min_i32(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+priv fn max_i32(a: i32, b: i32) -> i32 { if a > b { a } else { b } }

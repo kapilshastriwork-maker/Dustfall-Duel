@@ -1,0 +1,54 @@
+{
+  "headless": true,
+  "startedAt": "2026-12-24T12:25:28.413Z",
+  "start": {
+    "angle": 45,
+    "power": 70,
+    "phase": 0
+  },
+  "shotStart": "ead78e253408857d",
+  "perf": {
+    "frames": 540,
+    "ms": 4005.1,
+    "fps": 134.8,
+    "p50": 6.9,
+    "p95": 13.8,
+    "max": 14.1,
+    "over20": 0,
+    "hudFps": 122
+  },
+  "afterRight": {
+    "angle": 79,
+    "power": 70,
+    "phase": 0
+  },
+  "afterUp": {
+    "angle": 79,
+    "power": 100,
+    "phase": 0
+  },
+  "shotFlight": "802d0b38c1354cd5",
+  "shotBlast": "bd52c45545731cb1",
+  "shotAfter": "214e68dc11e778ca",
+  "impact": {
+    "x": 563,
+    "y": 379,
+    "crater": 2200
+  },
+  "audio": {
+    "hasContext": true,
+    "state": "running",
+    "played": {
+      "thump": 1,
+      "boom": 1,
+      "whoosh": 0
+    }
+  },
+  "afterR": {
+    "angle": 45,
+    "power": 70,
+    "phase": 0
+  },
+  "shotNew": "f986b8b9124ec8a6",
+  "finishedAt": "2026-12-24T12:25:42.422Z"
+}

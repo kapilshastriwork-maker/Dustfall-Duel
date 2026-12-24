@@ -111,6 +111,33 @@ test "ballistics: leaving the field sideways impacts at the edge" {
     assert iy >= 300 && iy <= 302
 }
 
+test "ballistics: trail keeps the newest points in order" {
+    let s = dustfall.ballistics.Shell.launch_with_velocity(fp(10), fp(20), 0, 0)
+    // One point was pushed at launch: trail_at(0) is the launch point.
+    assert s.trail_len == 1
+    let p0 = s.trail_at(0)
+    assert p0.x == fp(10) && p0.y == fp(20)
+    // Push 4 more distinct points.
+    for i in 1..=4u64 {
+        s.x = fp(10 + i.to_i32() * 10)
+        s.y = fp(20)
+        s.push_trail()
+    }
+    assert s.trail_len == 5
+    let first = s.trail_at(0)
+    let last = s.trail_at(4)
+    assert first.x == fp(10) && last.x == fp(50)
+    // Overflow the 192-point ring: only the newest 192 remain, oldest first.
+    for i in 5..=250u64 {
+        s.x = fp(i.to_i32())
+        s.push_trail()
+    }
+    assert s.trail_len == 192
+    let oldest = s.trail_at(0)
+    let newest = s.trail_at(191)
+    assert oldest.x == fp(59) && newest.x == fp(250)
+}
+
 test "ballistics: muzzle sits at the barrel tip" {
     let (x90, y90) = dustfall.tank.muzzle_fp(140, 400, 90)
     assert x90 == fp(140)
