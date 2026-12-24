@@ -1,0 +1,20 @@
+﻿blood : error: native link failed for hello.main -> hello.exe
+At line:1 char:139
++ ... emp\opencode\hello"; blood build hello.main -o hello.exe 2>&1 | Out-F ...
++                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (error: native l...in -> hello.exe:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+link hello.exe: exited 1
+lld-link: error: could not open 'kernel32.lib': no such file or directory
+lld-link: error: could not open 'synchronization.lib': no such file or directory
+lld-link: error: could not open 'bcrypt.lib': no such file or directory
+lld-link: error: could not open 'ws2_32.lib': no such file or directory
+lld-link: error: could not open 'legacy_stdio_definitions.lib': no such file or directory
+lld-link: error: could not open 'msvcrt.lib': no such file or directory
+lld-link: error: could not open 'ucrt.lib': no such file or directory
+lld-link: error: could not open 'vcruntime.lib': no such file or directory
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+
+hint: Windows SDK or MSVC CRT libraries were not found. Install Visual Studio Build Tools with the C++ desktop 
+workload (`winget install Microsoft.VisualStudio.2022.BuildTools`) or run from a Visual Studio Developer Prompt.

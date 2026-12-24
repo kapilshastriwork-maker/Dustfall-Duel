@@ -1,0 +1,95 @@
+{
+  "startedAt": "2026-12-24T12:09:48.717Z",
+  "headless": true,
+  "info": "ui.web host started",
+  "error": "",
+  "webgpuAvailable": true,
+  "wire": {
+    "quads": 3,
+    "tris": 0,
+    "strokes": 2,
+    "icons": 0,
+    "images": 0,
+    "runBytes": 192,
+    "textBytes": 79
+  },
+  "canvases": [
+    {
+      "id": "back",
+      "w": 615,
+      "h": 520
+    },
+    {
+      "id": "labels",
+      "w": 615,
+      "h": 520
+    },
+    {
+      "id": "overlay",
+      "w": 615,
+      "h": 520
+    },
+    {
+      "id": "overlay-labels",
+      "w": 615,
+      "h": 520
+    }
+  ],
+  "buttons": [
+    {
+      "label": "Start tick loop",
+      "rect": {
+        "x": 339.625,
+        "y": 435.5,
+        "w": 121,
+        "h": 24
+      }
+    },
+    {
+      "label": "Count click",
+      "rect": {
+        "x": 468.625,
+        "y": 435.5,
+        "w": 93,
+        "h": 24
+      }
+    },
+    {
+      "label": "Start tick loop",
+      "rect": {
+        "x": 339.625,
+        "y": 435.5,
+        "w": 121,
+        "h": 24
+      }
+    },
+    {
+      "label": "Count click",
+      "rect": {
+        "x": 468.625,
+        "y": 435.5,
+        "w": 93,
+        "h": 24
+      }
+    }
+  ],
+  "initialShotHash": "08f9a26bf8b31739",
+  "buttonsAfterStart": [
+    "Running (click to pause)",
+    "Count click",
+    "Running (click to pause)",
+    "Count click"
+  ],
+  "tickAnimation": {
+    "shotHashAt0": "1a2dff74601f05d6",
+    "shotHashAt700ms": "e969ff00d57a73cc",
+    "changing": true
+  },
+  "keyboard": {
+    "shotHashBefore": "e969ff00d57a73cc",
+    "shotHashAfterArrowLeft": "593ebcfda854de07",
+    "changed": true
+  },
+  "screenshot": "uiweb-shot.png",
+  "finishedAt": "2026-12-24T12:09:50.502Z"
+}

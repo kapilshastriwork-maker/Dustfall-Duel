@@ -1,0 +1,51 @@
+/// Phase 1 capability experiments: tiny Wasm exports used by the browser host tests.
+namespace cap
+
+/// WASI "hello": prints a line through std.sys.Stdio when built for wasm32-wasip1.
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("hello from Blood Wasm (WASI)\n")?
+}
+
+/// Smallest possible Wasm export, to prove the cdylib link path.
+@export("cap_answer")
+pub fn answer() -> i32 { 42 }
+
+@export("cap_add")
+pub fn add(a: i32, b: i32) -> i32 { a + b }
+
+/// Writes a greeting into `out`; returns the number of bytes written (0 if `out` is too small).
+@export("cap_greeting")
+pub fn greeting(mut out: [u8]) -> u32 {
+    let msg = "hello from Blood Wasm"
+    if out.len() < msg.len() { return 0u32 }
+    for i in 0..msg.len() {
+        out[i] = msg.byte(i)
+    }
+    msg.len().to_u32()
+}
+
+/// Fills an RGBA pixel buffer (`w * h * 4` bytes) with a moving indigo/violet gradient.
+/// Integer-only and allocation-free so the cost is dominated by memory writes.
+@export("cap_fill_pixels")
+pub fn fill_pixels(mut out: [u8], w: u32, h: u32, tick: u32) -> u32 {
+    let need = w.to_u64() * h.to_u64() * 4u64
+    if out.len() < need { return 0u32 }
+    let shift = (tick >> 1) & 255u32
+    let y = 0u32
+    while y < h {
+        let row = y.to_u64() * w.to_u64() * 4u64
+        let x = 0u32
+        while x < w {
+            let v = ((x * 255u32) / w + shift) & 255u32
+            let u = ((y * 255u32) / h + (tick & 255u32)) & 255u32
+            let o = row + x.to_u64() * 4u64
+            out[o] = (20u32 + ((v * 60u32) >> 8)).to_u8()
+            out[o + 1u64] = (16u32 + ((u * 50u32) >> 8)).to_u8()
+            out[o + 2u64] = (60u32 + ((v * 180u32) >> 8) + ((u * 40u32) >> 8)).to_u8()
+            out[o + 3u64] = 255u8
+            x += 1u32
+        }
+        y += 1u32
+    }
+    need.to_u32()
+}

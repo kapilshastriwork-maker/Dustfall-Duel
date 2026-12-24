@@ -1,0 +1,191 @@
+/// Pure-Blood `ui.web` capability probe: a self-ticking view that moves a vector stroke
+/// on a canvas box and reacts to keys and button clicks. Exports the ui.web frame ABI.
+namespace uiwebcap
+
+@derive(Copy)
+enum Msg { Start, Tick, Click, Left, Right, Space }
+
+struct Model {
+    ticks: u64 = 0
+    clicks: u64 = 0
+    last_key: u32 = 0
+    running: bool = false
+}
+
+fn draw(s: Model, mut v: ui.View<Msg>) {
+    v.key(.Left, ui.Mods {}, Msg.Left)
+    v.key(.Right, ui.Mods {}, Msg.Right)
+    v.key(.Space, ui.Mods {}, Msg.Space)
+    let bg = v.style(ui.Style { bg: .Some(ui.Color.srgb(11u8, 10u8, 24u8, 1.0)), pad: ui.Insets.all(16.0) })
+    v.col("root", ui.Box { h: .Fill, gap: 10.0, style: bg }) { mut v =>
+        v.text("hud", "ui.web (pure Blood) - ticks ${s.ticks} - clicks ${s.clicks} - last key ${s.last_key}", ui.StyleId.none())
+        v.canvas("field", ui.Size { w: 540.0, h: 280.0 }) { mut c, _ =>
+            let gold = ui.Color.srgb(255u8, 196u8, 92u8, 1.0)
+            let cyan = ui.Color.srgb(96u8, 220u8, 255u8, 1.0)
+            let t = (s.ticks % 240u64).to_f32() / 240.0
+            let cx = 40.0 + 460.0 * t
+            let st = ui.canvas.StrokeStyle { width: 6.0, ink: gold, caps: ui.CAP_ROUND }
+            c.line(ui.canvas.Pt.new(cx, 240.0), ui.canvas.Pt.new(cx + 20.0, 120.0), st)
+            c.ring(ui.canvas.Pt.new(cx, 120.0), 24.0, 0.0, 6.2831855, 1.0, ui.canvas.StrokeStyle { width: 4.0, ink: cyan })
+        }
+        v.row("btns", ui.Box { gap: 8.0 }) { mut v =>
+            v.button("start", if s.running { "Running (click to pause)" } else { "Start tick loop" }, Msg.Start)
+            v.button("click", "Count click", Msg.Click)
+        }
+    }
+}
+
+fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        Msg.Start => {
+            s.running = !s.running
+            if s.running { cmds.after(std.time.millis(16i64), Msg.Tick) }
+        }
+        Msg.Tick => {
+            if s.running {
+                s.ticks += 1
+                cmds.after(std.time.millis(16i64), Msg.Tick)
+            }
+        }
+        Msg.Click => s.clicks += 1
+        Msg.Left => s.last_key = 37
+        Msg.Right => s.last_key = 39
+        Msg.Space => s.last_key = 32
+    }
+    cmds
+}
+
+// ---- ui.web Wasm frame ABI (same thin wrapper as tools/ui-preview/frame.blood) ----
+
+struct State {
+    model: Model
+    surface: ui.web.Surface<Msg>
+}
+
+@export("open_surface")
+pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
+    std.hot.box_new<State>(State {
+        model: Model {}
+        surface: ui.web.Surface.open<Msg>(width, height, reduced)
+    })
+}
+
+@export("close_surface")
+pub fn close_surface(handle: u64) -> bool {
+    std.hot.try_box_drop<State>(handle)
+}
+
+@export("step_surface")
+pub fn step_surface(
+    handle: u64, now_ns: u64, kind: u32, mods: u32, a: i32, b: i32, mut header: [u32],
+) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let h = s.surface.step_with(mut s.model, now_ns, kind, mods, a, b, draw, on)
+    ui.web.write_header(h, mut header)
+}
+
+@export("edit_surface")
+pub fn edit_surface(
+    handle: u64, id: u64, time_ns: u64, basis: u64, command: u32, anchor: u32, caret: u32, data: [u8],
+) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.surface.edit_with(mut s.model, id, time_ns, basis, command, anchor, caret, data, draw, on)
+}
+
+@export("read_surface_text")
+pub fn read_surface_text(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_text(mut out[0u64..len])
+}
+
+@export("read_surface_quads")
+pub fn read_surface_quads(handle: u64, mut out: [ui.engine.QuadInst]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_quads(mut out[0u64..len])
+}
+
+@export("read_surface_tris")
+pub fn read_surface_tris(handle: u64, mut out: [ui.engine.TriInst]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_tris(mut out[0u64..len])
+}
+
+@export("read_surface_icons")
+pub fn read_surface_icons(handle: u64, mut out: [ui.engine.IconRun]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_icons(mut out[0u64..len])
+}
+
+@export("read_surface_runs")
+pub fn read_surface_runs(handle: u64, mut out: [ui.engine.TextRun]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_runs(mut out[0u64..len])
+}
+
+@export("read_surface_glyphs")
+pub fn read_surface_glyphs(handle: u64, mut out: [ui.engine.GlyphInst]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_glyphs(mut out[0u64..len])
+}
+
+@export("read_surface_strokes")
+pub fn read_surface_strokes(handle: u64, mut out: [ui.engine.StrokeInst]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_strokes(mut out[0u64..len])
+}
+
+@export("read_surface_images")
+pub fn read_surface_images(handle: u64, mut out: [ui.engine.ImageInst]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_images(mut out[0u64..len])
+}
+
+@export("read_surface_clips")
+pub fn read_surface_clips(handle: u64, mut out: [ui.engine.ClipRect]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_clips(mut out[0u64..len])
+}
+
+@export("read_surface_controls")
+pub fn read_surface_controls(handle: u64, mut out: [ui.engine.A11yNode]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_controls(mut out[0u64..len])
+}
+
+@export("read_surface_names")
+pub fn read_surface_names(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_names(mut out[0u64..len])
+}
+
+@export("read_surface_surfaces")
+pub fn read_surface_surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    s.surface.copy_surfaces(mut out[0u64..len])
+}

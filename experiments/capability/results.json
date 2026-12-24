@@ -1,0 +1,128 @@
+{
+  "url": "http://127.0.0.1:51345/index.html",
+  "seconds": 4,
+  "chrome": "chrome.exe",
+  "headless": true,
+  "startedAt": "2026-12-24T12:09:13.460Z",
+  "wasmHello": {
+    "answer": 42,
+    "add": 42,
+    "greeting": "hello from Blood Wasm",
+    "greetingLen": 21
+  },
+  "webgl": {
+    "webgl": true,
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "renderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x00009A68) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  },
+  "pixel2d": {
+    "mode": "pixel2d",
+    "frames": 571,
+    "seconds": 4,
+    "fps": 142.7,
+    "workMs": {
+      "avg": 3.06,
+      "p50": 2.9,
+      "p95": 4.5,
+      "max": 7.5
+    },
+    "frameIntervalMs": {
+      "avg": 7.02,
+      "p50": 6.9,
+      "p95": 7.1,
+      "max": 34.8
+    },
+    "framesOver20ms": 1,
+    "workOver16_7ms": 0
+  },
+  "pixelgl": {
+    "mode": "pixelgl",
+    "frames": 577,
+    "seconds": 4.007,
+    "fps": 144,
+    "workMs": {
+      "avg": 3.29,
+      "p50": 3.1,
+      "p95": 4.6,
+      "max": 7.4
+    },
+    "frameIntervalMs": {
+      "avg": 6.96,
+      "p50": 6.9,
+      "p95": 7.1,
+      "max": 13.8
+    },
+    "framesOver20ms": 0,
+    "workOver16_7ms": 0
+  },
+  "particles": {
+    "mode": "particles",
+    "frames": 352,
+    "seconds": 4.007,
+    "fps": 87.9,
+    "workMs": {
+      "avg": 1.6,
+      "p50": 1.4,
+      "p95": 2.6,
+      "max": 6.3
+    },
+    "frameIntervalMs": {
+      "avg": 11.42,
+      "p50": 13.8,
+      "p95": 14.2,
+      "max": 28.1
+    },
+    "framesOver20ms": 17,
+    "workOver16_7ms": 0
+  },
+  "additive": {
+    "left": [
+      90,
+      60,
+      30
+    ],
+    "mid": [
+      180,
+      120,
+      60
+    ],
+    "right": [
+      90,
+      60,
+      30
+    ],
+    "additive": true
+  },
+  "input": {
+    "keydowns": 6,
+    "keyups": 6,
+    "keys": {
+      "ArrowLeft": false,
+      "ArrowRight": false,
+      "ArrowUp": false,
+      "ArrowDown": false,
+      " ": false,
+      "r": false
+    },
+    "lastKey": "r",
+    "pointerdowns": 1,
+    "pointermoves": 2,
+    "pointerups": 1,
+    "lastX": 671,
+    "lastY": 388
+  },
+  "audio": {
+    "hasAudioContext": true,
+    "offlineSamples": 44100,
+    "offlinePeak": 0.7497,
+    "offlineRms": 0.1486,
+    "state": "running",
+    "sampleRate": 48000,
+    "clockAdvancedSec": 0.261
+  },
+  "boom": {
+    "played": true,
+    "state": "running"
+  },
+  "finishedAt": "2026-12-24T12:09:26.514Z"
+}

@@ -1,0 +1,7 @@
+Package {
+    name: "cap"
+    version: "0.1.0"
+    entry: "cap.main"
+    toolchain: "0.0.22"
+    ffi: Ffi { symbols: ["cap_*"] }
+}
