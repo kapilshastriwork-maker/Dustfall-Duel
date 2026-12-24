@@ -382,25 +382,54 @@ priv fn draw_active_marker(g: dustfall.sim.Game, mut out: [u8]) {
 priv fn draw_projectiles(g: dustfall.sim.Game, mut out: [u8]) {
     let slot = 0u64
     while slot < dustfall.proj.MAX_PROJECTILES {
+        let p = g.projectiles[slot]
         let n = g.trails[slot].len
         if n > 0 {
             let (br, bg, bb) = dustfall.palette.rgb(g.trails[slot].color)
+            let w = p.weapon
+            let thin = w == 2 || w == 13 || w == 14 || w == 15
+            let hot = w == 12 || w == 19 || w == 5
+            let dusty = w == 1 || w == 7 || w == 8 || w == 9 || w == 10 || w == 16
+            let electric = w == 13 || w == 14
+            let sparkly = w == 4 || w == 5 || w == 11 || w == 18
             let ni = n.to_i32()
+            let tick = g.tick.to_i32()
             let i: i32 = 0
             while i < ni {
                 let tp = g.trails[slot].at(i.to_u32())
                 let tx = (tp.x >> 16).to_i32()
                 let ty = (tp.y >> 16).to_i32()
+                if electric {
+                    tx += ((i * 7 + tick) % 3) - 1
+                    ty += ((i * 5 + tick) % 3) - 1
+                }
                 let k = i + 1
                 let a = 30 + (k * 170) / ni
-                add_circle(mut out, tx, ty, 2, br, bg, bb, a)
-                if k + 5 > ni {
-                    add_circle(mut out, tx, ty, 5, br, bg, bb, a / 3)
+                if thin {
+                    add_circle(mut out, tx, ty, 1, br, bg, bb, a)
+                    if k % 4 == 0 { add_circle(mut out, tx, ty, 3, 255, 255, 255, a / 2) }
+                } else if hot {
+                    add_circle(mut out, tx, ty, 2, br, bg, bb, a)
+                    if k % 3 == 0 { add_circle(mut out, tx, ty, 4, 255, 214, 140, a / 2) }
+                    if k + 5 > ni { add_circle(mut out, tx, ty, 6, br, bg, bb, a / 3) }
+                } else if dusty {
+                    add_circle(mut out, tx, ty, 2, br, bg, bb, a / 2)
+                    blend_circle(mut out, tx, ty, 3 + (k % 3), 150, 130, 124, a / 4)
+                } else {
+                    add_circle(mut out, tx, ty, 2, br, bg, bb, a)
+                    if k + 5 > ni {
+                        add_circle(mut out, tx, ty, 5, br, bg, bb, a / 3)
+                    }
+                }
+                if sparkly && k % 5 == 0 {
+                    add_circle(mut out, tx, ty, 4, 255, 250, 230, a / 2)
+                }
+                if w == 17 && k % 3 == 0 {
+                    add_circle(mut out, tx + ((k * 3) % 5) - 2, ty + ((k * 5) % 5) - 2, 2, br, bg, bb, a)
                 }
                 i += 1
             }
         }
-        let p = g.projectiles[slot]
         if p.active {
             let st = dustfall.weapons.stats(p.weapon)
             let (cr, cg, cb) = dustfall.palette.rgb(st.color)
@@ -408,9 +437,18 @@ priv fn draw_projectiles(g: dustfall.sim.Game, mut out: [u8]) {
             let sy = (p.y >> 16).to_i32()
             let flare = p.kind == dustfall.proj.PK_FLARE
             let liquid = p.kind == dustfall.proj.PK_LIQUID
-            let pulse = if flare || liquid { 34 + ((g.tick / 3) % 3).to_i32() * 16 } else { 64 }
-            let outer = if flare { 15 } else if liquid { 7 } else if p.kind == dustfall.proj.PK_ROLL { 10 } else { 9 }
+            let w = p.weapon
+            let pulse = if flare || liquid { 34 + ((g.tick / 3) % 3).to_i32() * 16 } else if w == 13 || w == 14 { 70 + ((g.tick / 2) % 2).to_i32() * 50 } else { 64 }
+            let outer = if flare { 15 } else if liquid { 7 } else if p.kind == dustfall.proj.PK_ROLL { 10 } else if w == 1 { 12 } else if w == 2 { 5 } else if w == 13 || w == 19 { 11 } else if w == 17 { 10 } else { 9 }
             add_circle(mut out, sx, sy, outer, cr, cg, cb, pulse)
+            if w == 18 {
+                add_circle(mut out, sx - 4, sy + 2, outer - 2, cr, cg, cb, pulse / 2)
+            } else if w == 17 {
+                let ox = ((g.tick % 8).to_i32() - 4) / 2
+                add_circle(mut out, sx + ox, sy - ox, outer - 3, cr, cg, cb, pulse / 2)
+            } else if w == 13 || w == 14 {
+                add_circle(mut out, sx, sy, outer + 4, cr, cg, cb, pulse / 3)
+            }
             add_circle(mut out, sx, sy, 4, cr, cg, cb, 150)
             add_circle(mut out, sx, sy, 2, 255, 255, 255, 235)
         }
@@ -429,7 +467,10 @@ priv fn draw_effects(g: dustfall.sim.Game, mut out: [u8]) {
             let (cr, cg, cb) = dustfall.palette.rgb(st.color)
             let pulse = 90 + ((g.tick / 3) % 4).to_i32() * 30
             if e.kind == dustfall.proj.EK_BEAM {
-                // Dashed vertical warning column from the sky down to the mark.
+                // Dashed vertical warning column from the sky down to the mark;
+                // intensifies as the strike approaches.
+                let remain = e.timer.to_i32()
+                let intensity = if remain < 24 { 80 + (24 - remain) * 7 } else { pulse / 2 }
                 let x0 = clamp_i32(e.x - st.p2, 0, W - 1)
                 let x1 = clamp_i32(e.x + st.p2, 0, W - 1)
                 let x = x0
@@ -437,12 +478,19 @@ priv fn draw_effects(g: dustfall.sim.Game, mut out: [u8]) {
                     let y: i32 = 0
                     while y < e.y && y < H {
                         let dash = ((y + g.tick.to_i32()) / 6) % 2
-                        if dash == 0 { add_px(mut out, x, y, cr, cg, cb, pulse / 2) }
+                        if dash == 0 { add_px(mut out, x, y, cr, cg, cb, intensity / 2) }
                         y += 2
                     }
                     x += 2
                 }
+                // Thin bright guide line at the centre of the column.
+                let cy: i32 = 0
+                while cy < e.y && cy < H {
+                    add_px(mut out, e.x, cy, 255, 255, 255, intensity / 3)
+                    cy += 3
+                }
                 draw_ring(mut out, e.x, e.y, 20, cr, cg, cb, pulse)
+                draw_ring(mut out, e.x, e.y, 8 + (24 - remain) / 2, 255, 255, 255, intensity / 2)
             } else if e.kind == dustfall.proj.EK_METEOR {
                 draw_ring(mut out, e.x, e.y, st.p2, cr, cg, cb, pulse)
                 draw_ring(mut out, e.x, e.y, st.p2 / 2 + ((g.tick / 4) % 2).to_i32() * 6, 255, 220, 180, pulse)
@@ -452,13 +500,45 @@ priv fn draw_effects(g: dustfall.sim.Game, mut out: [u8]) {
                     add_px(mut out, e.x, e.y + k, cr, cg, cb, pulse)
                     k += 1
                 }
+                // Incoming meteor streak falling from the sky toward the mark.
+                let total = st.p1
+                let progress = if total > 0 { (total - e.timer.to_i32()) * 256 / total } else { 256 }
+                if progress > 140 {
+                    let sy = (e.y * progress) / 256
+                    let streak: i32 = 0
+                    while streak < 34 {
+                        let yy = sy - streak
+                        let xx = e.x + ((streak * 7 + g.tick.to_i32()) % 5) - 2
+                        let a = 240 - streak * 6
+                        if a > 0 {
+                            add_circle(mut out, xx, yy, 4, 255, 190, 120, a / 2)
+                            add_px(mut out, xx, yy, 255, 255, 240, a)
+                        }
+                        streak += 2
+                    }
+                }
             } else if e.kind == dustfall.proj.EK_ECHO {
                 draw_ring(mut out, e.x, e.y, st.radius.to_i32(), cr, cg, cb, pulse)
                 draw_ring(mut out, e.x, e.y, st.radius.to_i32() / 2 + ((g.tick / 3) % 3).to_i32() * 4, cr, cg, cb, pulse / 2)
+                draw_ring(mut out, e.x, e.y, 12 + (e.timer.to_i32() * 3) % 18, 255, 245, 255, pulse / 2)
             } else if e.kind == dustfall.proj.EK_VORTEX {
                 let r1 = st.p1 - ((g.tick / 2) % 4).to_i32() * 12
                 if r1 > 8 { draw_ring(mut out, e.x, e.y, r1, cr, cg, cb, pulse) }
                 draw_ring(mut out, e.x, e.y, st.radius.to_i32(), cr, cg, cb, pulse / 2)
+                // Swirling spiral of dots pulled inward.
+                let dots = 16
+                let i: i32 = 0
+                while i < dots {
+                    let deg = (g.tick.to_i32() * 7 + i * 22) % 360
+                    let rad = st.p1 - ((g.tick.to_i32() / 2 + i * 5) % 5) * 26
+                    if rad > 8 {
+                        let ox = ((dustfall.trig.cos_deg(deg) * rad.to_i64()) >> 16).to_i32()
+                        let oy = ((dustfall.trig.sin_deg(deg) * rad.to_i64()) >> 16).to_i32()
+                        add_circle(mut out, e.x + ox, e.y + oy, 3, cr, cg, cb, pulse)
+                        add_px(mut out, e.x + ox, e.y + oy, 255, 220, 255, pulse)
+                    }
+                    i += 1
+                }
             } else if e.kind == dustfall.proj.EK_CHAIN {
                 // Jagged lightning arc from (e.x, e.y) to (e.a, e.b).
                 let dx = e.a - e.x
@@ -473,8 +553,12 @@ priv fn draw_effects(g: dustfall.sim.Game, mut out: [u8]) {
                         let py = e.y + (dy * i) / steps
                         let jitter = if i > 0 && i < steps { ((i * 7 + g.tick.to_i32()) % 5) - 2 } else { 0 }
                         add_px(mut out, px, py + jitter, cr, cg, cb, 230)
-                        add_px(mut out, px + 1, py + jitter, 255, 255, 255, 120)
-                        add_circle(mut out, px, py + jitter, 2, cr, cg, cb, 70)
+                        add_px(mut out, px + 1, py + jitter, 255, 255, 255, 150)
+                        add_circle(mut out, px, py + jitter, 2, cr, cg, cb, 90)
+                        if i % 9 == 0 && i > 0 && i < steps {
+                            add_px(mut out, px + jitter, py + 5, 255, 255, 255, 170)
+                            add_px(mut out, px - jitter, py - 4, cr, cg, cb, 170)
+                        }
                         i += 1
                     }
                 }
@@ -720,15 +804,96 @@ priv fn draw_flashes(g: dustfall.sim.Game, mut out: [u8]) {
             }
             let radius = (f.radius * 3) / 4 + (f.radius * age) / life
             let alpha = (215 * left) / life
-            let i: i32 = 0
-            while i < 96 {
-                let deg = (i * 360) / 96
-                let ox = ((dustfall.trig.cos_deg(deg) * radius.to_i64()) >> 16).to_i32()
-                let oy = ((dustfall.trig.sin_deg(deg) * radius.to_i64()) >> 16).to_i32()
-                add_px(mut out, f.x + ox, f.y + oy, cr, cg, cb, alpha)
-                add_px(mut out, f.x + ox + 1, f.y + oy, 255, 232, 190, alpha / 2)
-                add_px(mut out, f.x + ox, f.y + oy + 1, 255, 232, 190, alpha / 2)
-                i += 1
+            let w = f.weapon
+            if w == 13 {
+                // Sky Lance strike: bright vertical beam from the sky down to the mark.
+                let beam_a = if age < 12 { (230 * (12 - age)) / 12 + 40 } else { (left * 120) / life }
+                let half = 12 + age / 6
+                let y: i32 = 0
+                while y <= f.y && y < H {
+                    let x = f.x - half
+                    while x <= f.x + half {
+                        let d = if x > f.x { x - f.x } else { f.x - x }
+                        let a = beam_a * (half - d + 1) / (half + 1)
+                        add_px(mut out, x, y, cr, cg, cb, a)
+                        if d < 4 { add_px(mut out, x, y, 255, 255, 255, a) }
+                        x += 1
+                    }
+                    y += 1
+                }
+                add_circle(mut out, f.x, f.y, 28 + age, 255, 255, 255, 180 * left / life)
+            } else if w == 19 {
+                // Meteor Call: radial fiery streaks and a heavy shockwave.
+                let rays = 12
+                let i: i32 = 0
+                while i < rays {
+                    let deg = (i * 360) / rays + (age * 3)
+                    let r0 = radius / 2 + age * 2
+                    let r1 = radius + 10 + age * 4
+                    let ox = ((dustfall.trig.cos_deg(deg) * r1.to_i64()) >> 16).to_i32()
+                    let oy = ((dustfall.trig.sin_deg(deg) * r1.to_i64()) >> 16).to_i32()
+                    add_circle(mut out, f.x + ox, f.y + oy, 4, cr, cg, cb, alpha)
+                    if r0 < r1 {
+                        let mx = ((dustfall.trig.cos_deg(deg) * r0.to_i64()) >> 16).to_i32()
+                        let my = ((dustfall.trig.sin_deg(deg) * r0.to_i64()) >> 16).to_i32()
+                        add_px(mut out, f.x + mx, f.y + my, 255, 200, 140, alpha)
+                    }
+                    i += 1
+                }
+            } else if w == 14 {
+                // Arc Coil: jagged electric bolts around the zap.
+                let bolts = 7
+                let b: i32 = 0
+                while b < bolts {
+                    let deg = (b * 360) / bolts + (g.tick.to_i32() * 5)
+                    let r = radius + 14 + age
+                    let i: i32 = 0
+                    while i < r {
+                        let jitter = if i > 4 && i < r - 4 { ((i * 11 + b * 7 + g.tick.to_i32()) % 7) - 3 } else { 0 }
+                        let ox = ((dustfall.trig.cos_deg(deg) * i.to_i64()) >> 16).to_i32() - ((dustfall.trig.sin_deg(deg) * jitter.to_i64()) >> 16).to_i32()
+                        let oy = ((dustfall.trig.sin_deg(deg) * i.to_i64()) >> 16).to_i32() + ((dustfall.trig.cos_deg(deg) * jitter.to_i64()) >> 16).to_i32()
+                        add_px(mut out, f.x + ox, f.y + oy, cr, cg, cb, alpha)
+                        if i % 3 == 0 { add_px(mut out, f.x + ox + 1, f.y + oy, 255, 255, 255, alpha / 2) }
+                        i += 4
+                    }
+                    b += 1
+                }
+            } else if w == 17 {
+                // Vortex: concentric implosion rings.
+                draw_ring(mut out, f.x, f.y, radius, cr, cg, cb, alpha)
+                if radius > 16 { draw_ring(mut out, f.x, f.y, radius * 2 / 3, cr, cg, cb, alpha / 2) }
+                draw_ring(mut out, f.x, f.y, radius / 2 + 4, 255, 220, 255, alpha / 2)
+            } else if w == 2 {
+                // Pinpoint: sharp white star cross.
+                let arm = 10 + age * 2
+                let k: i32 = -arm
+                while k <= arm {
+                    add_px(mut out, f.x + k, f.y, 255, 255, 255, alpha)
+                    add_px(mut out, f.x, f.y + k, 255, 255, 255, alpha)
+                    k += 1
+                }
+            } else if w == 18 {
+                draw_ring(mut out, f.x, f.y, radius, cr, cg, cb, alpha)
+                draw_ring(mut out, f.x, f.y, radius * 3 / 4, 255, 245, 255, alpha / 2)
+            } else if w == 1 {
+                // Big Anvil: thick double ring.
+                draw_ring(mut out, f.x, f.y, radius, cr, cg, cb, alpha)
+                draw_ring(mut out, f.x, f.y, radius * 4 / 5, 255, 190, 130, alpha / 2)
+            } else if w == 16 {
+                // Shove: flat pale ground ring.
+                draw_ring(mut out, f.x, f.y, radius, cr, cg, cb, alpha)
+                draw_ring(mut out, f.x, f.y, radius + 10, 255, 246, 172, alpha / 3)
+            } else {
+                let i: i32 = 0
+                while i < 96 {
+                    let deg = (i * 360) / 96
+                    let ox = ((dustfall.trig.cos_deg(deg) * radius.to_i64()) >> 16).to_i32()
+                    let oy = ((dustfall.trig.sin_deg(deg) * radius.to_i64()) >> 16).to_i32()
+                    add_px(mut out, f.x + ox, f.y + oy, cr, cg, cb, alpha)
+                    add_px(mut out, f.x + ox + 1, f.y + oy, 255, 232, 190, alpha / 2)
+                    add_px(mut out, f.x + ox, f.y + oy + 1, 255, 232, 190, alpha / 2)
+                    i += 1
+                }
             }
         }
         slot += 1

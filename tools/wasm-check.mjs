@@ -649,6 +649,27 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
     `on ${on.end.hud.scores}, off ${off.end.hud.scores}, hash ${hex(on.end.hash)}`);
 }
 
+// 12d. Every weapon impact spawns cosmetic particles, rings and a scorch mark.
+{
+  const h = e.df_new(7n);
+  e.df_set_vfx(h, 0);
+  let ok = true;
+  const bad = [];
+  for (let w = 0; w < 20; w++) {
+    e.df_test_setup(h, w, 200, 700, 45, 60, 0);
+    e.df_test_impact(h, w, 600, 450);
+    // Delayed weapons (Sky Lance, Vortex, Echo, Meteor) trigger while InFlight.
+    let n = 0;
+    while (hudOf(h).phase === 1 && n < 4000) { e.df_step(h, 1); n++; }
+    const v = vfxOf(h);
+    if (!(v.particles > 0 && v.rings > 0 && v.scorch >= 1)) { ok = false; bad.push({ w, ...v }); }
+    while (hudOf(h).phase !== 0 && n < 8000) { e.df_step(h, 1); n++; }
+    drain(h);
+  }
+  check('every one of the 20 weapon impacts spawns particles, rings and scorch (Wasm)', ok, bad.length ? JSON.stringify(bad) : 'all 20 ok');
+  e.df_free(h);
+}
+
 // 13. Renderer: full RGBA frame, sky pixel, blast frame, timing.
 {
   const h = e.df_new(1234n);

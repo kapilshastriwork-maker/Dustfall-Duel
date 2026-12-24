@@ -1281,6 +1281,7 @@ priv fn Game.spawn_liquid_droplets(mut g: Game, weapon: u8, owner: u8, x: i32, y
     g.crater_px = 0
     dustfall.fx.burst(mut g.rng, mut g.particles, cx, cy, st.color, st.sparks.to_u32())
     g.push_flash(cx, cy, 16, st.color, weapon)
+    g.vfx.impact(weapon, cx, cy, st.radius.to_i32(), g.vfx_flags)
     let count = st.p1
     let k: i32 = 0
     while k < count {

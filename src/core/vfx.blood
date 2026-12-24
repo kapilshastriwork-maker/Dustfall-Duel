@@ -283,6 +283,34 @@ pub fn State.launch(mut s: State, weapon: u8, x: i32, y: i32, aim: i32, flags: u
         s.add(PK_SMOKE, xf, yf, vx / 3, vy / 3 - 20 * FP.to_i32(), s.rng.range_i32(26, 42).to_u16(), s.rng.range_i32(3, 5).to_u16(), C_SMOKE)
         k += 1
     }
+    s.weapon_launch(weapon, x, y, reduced)
+}
+
+/// Per-weapon launch extras: each weapon has its own muzzle signature.
+priv fn State.weapon_launch(mut s: State, weapon: u8, x: i32, y: i32, reduced: bool) {
+    let n: i32 = if reduced { 1 } else { 2 }
+    match weapon {
+        1 => { s.spawn_ring_burst(PK_SMOKE, x, y, n + 1, 10, 50, 30, 46, 5, 8, C_SMOKE, 16) }
+        2 => { s.spawn_ring_burst(PK_GLOW, x, y, n, 40, 120, 6, 10, 3, 5, 20u8, 0) }
+        3 => { s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 30, 100, 8, 14, 3, 5, 3, 0) }
+        4 => { s.spawn_ring_burst(PK_EMBER, x, y, n + 1, 60, 180, 12, 20, 2, 3, 20u8, 20) }
+        5 => { s.spawn_ring_burst(PK_EMBER, x, y, n + 2, 40, 180, 16, 28, 2, 3, 5, 30) }
+        6 => { s.spawn_ring_burst(PK_GLOW, x, y, n, 30, 110, 8, 14, 3, 5, 6, 0) }
+        7 => { s.spawn_ring_burst(PK_SMOKE, x, y, n, 10, 40, 26, 38, 4, 6, C_DUST, 10) }
+        8 => { s.spawn_ring_burst(PK_DEBRIS, x, y, n + 1, 50, 160, 18, 28, 2, 3, C_SOIL_LIGHT, 60) }
+        9 => { s.spawn_ring_burst(PK_SMOKE, x, y, n + 1, 12, 50, 26, 40, 4, 7, C_DUST, 12) }
+        10 => { s.spawn_ring_burst(PK_DEBRIS, x, y, n + 1, 40, 140, 18, 28, 2, 4, C_SOIL_DARK, 60) }
+        11 => { s.spawn_ring_burst(PK_EMBER, x, y, n + 1, 30, 120, 14, 24, 2, 3, 11, 30) }
+        12 => { s.spawn_ring_burst(PK_EMBER, x, y, n + 2, 40, 160, 14, 24, 2, 4, 12, 20) }
+        13 => { s.spawn_ring_burst(PK_EMBER, x, y, n + 2, 80, 220, 12, 22, 2, 3, 13, 10) }
+        14 => { s.spawn_ring_burst(PK_EMBER, x, y, n + 2, 100, 260, 8, 16, 2, 3, 14, 0) }
+        15 => { s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 20, 90, 10, 16, 3, 5, 15, 0) }
+        16 => { s.spawn_ring_burst(PK_SMOKE, x, y, n + 1, 16, 60, 26, 38, 4, 7, C_DUST, 10) }
+        17 => { s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 30, 120, 8, 16, 3, 6, 17, 0) }
+        18 => { s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 20, 90, 8, 14, 3, 5, 20u8, 0) }
+        19 => { s.spawn_ring_burst(PK_EMBER, x, y, n + 2, 80, 240, 14, 26, 2, 4, 19, 40) }
+        _ => {}
+    }
 }
 
 /// Impact VFX toolkit: shockwave ring, scorch mark, glow/embers/smoke/soil debris.
@@ -320,13 +348,130 @@ pub fn State.impact(mut s: State, weapon: u8, x: i32, y: i32, radius: i32, flags
     s.weapon_impact(weapon, x, y, radius, reduced)
 }
 
-/// Weapon-specific impact extras (filled per weapon family).
+/// Vortex-style inward spiral particles pulled toward the centre.
+priv fn State.spawn_inward(mut s: State, x: i32, y: i32, count: i32, color: u8) {
+    let i: i32 = 0
+    while i < count {
+        let ang = s.rng.below(360).to_i32()
+        let dist = s.rng.range_i32(36, 96).to_i64()
+        let ox = (dustfall.trig.cos_deg(ang) * dist) >> 16
+        let oy = (dustfall.trig.sin_deg(ang) * dist) >> 17
+        let sp = s.rng.range_i32(90, 190).to_i64()
+        let vx = -(dustfall.trig.cos_deg(ang) * sp).to_i32()
+        let vy = -((dustfall.trig.sin_deg(ang) * sp) >> 17).to_i32()
+        s.add(
+            PK_GLOW,
+            ((x.to_i64() + ox) * FP).to_i32(),
+            ((y.to_i64() + oy) * FP).to_i32(),
+            vx, vy, s.rng.range_i32(14, 24).to_u16(), s.rng.range_i32(3, 5).to_u16(), color,
+        )
+        i += 1
+    }
+}
+
+/// Per-weapon impact extras: each of the 20 weapons has a recognizable impact.
 priv fn State.weapon_impact(mut s: State, weapon: u8, x: i32, y: i32, radius: i32, reduced: bool) {
-    let _ = weapon
-    let _ = x
-    let _ = y
-    let _ = radius
-    let _ = reduced
+    let n: i32 = if reduced { 1 } else { 2 }
+    match weapon {
+        0 => { // Thumper: classic amber burst
+            s.spawn_ring_burst(PK_EMBER, x, y, n + 1, 120, 380, 16, 30, 2, 3, 0, 140)
+            s.spawn_ring_burst(PK_GLOW, x, y, n, 20, 90, 8, 14, 4, 8, 0, 0)
+        }
+        1 => { // Big Anvil: heavy dust and debris
+            s.add_ring(x, y, radius + 16, 24, 1, 1, RK_SHOCK)
+            s.spawn_ring_burst(PK_SMOKE, x, y, n + 1, 20, 90, 34, 52, 6, 10, C_SMOKE, 28)
+            s.spawn_ring_burst(PK_DEBRIS, x, y, n + 2, 140, 420, 22, 40, 2, 5, C_SOIL_DARK, 190)
+        }
+        2 => { // Pinpoint: crisp white star
+            s.add_ring(x, y, radius + 10, 12, 2, 2, RK_SHOCK)
+            s.spawn_ring_burst(PK_GLOW, x, y, n, 30, 140, 6, 10, 3, 6, 2, 0)
+            s.spawn_ring_burst(PK_EMBER, x, y, n, 180, 360, 10, 18, 2, 2, 20u8, 0)
+        }
+        3 => { // Trident: green shards
+            s.spawn_ring_burst(PK_EMBER, x, y, n + 2, 120, 340, 14, 26, 2, 3, 3, 80)
+            s.spawn_ring_burst(PK_GLOW, x, y, n, 30, 120, 8, 16, 3, 6, 3, 0)
+        }
+        4 => { // Hailstorm: icy splinters
+            s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 30, 160, 6, 12, 2, 5, 4, 0)
+            s.spawn_ring_burst(PK_EMBER, x, y, n + 1, 120, 320, 10, 20, 2, 3, 20u8, 40)
+        }
+        5 => { // Lantern Rain: gold embers
+            s.spawn_ring_burst(PK_EMBER, x, y, n + 3, 60, 260, 20, 36, 2, 4, 5, 40)
+            s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 20, 100, 10, 18, 4, 8, 5, 0)
+        }
+        6 => { // Skipjack: pink puffs
+            s.add_ring(x, y, radius + 6, 16, 6, 6, RK_DUST)
+            s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 30, 130, 8, 14, 3, 6, 6, 0)
+            s.spawn_ring_burst(PK_SMOKE, x, y, n, 10, 50, 28, 42, 4, 7, C_SMOKE, 16)
+        }
+        7 => { // Tumbler: violet rolling dust
+            s.add_ring(x, y, radius + 8, 18, 7, 7, RK_DUST)
+            s.spawn_ring_burst(PK_SMOKE, x, y, n + 1, 10, 60, 30, 46, 4, 8, C_DUST, 18)
+            s.spawn_ring_burst(PK_EMBER, x, y, n + 1, 80, 240, 14, 24, 2, 3, 7, 80)
+        }
+        8 => { // Mole: ochre dirt clods
+            s.add_ring(x, y, radius + 6, 16, 8, 8, RK_DUST)
+            s.spawn_ring_burst(PK_DEBRIS, x, y, n + 4, 120, 380, 22, 40, 2, 5, C_SOIL_LIGHT, 180)
+            s.spawn_ring_burst(PK_SMOKE, x, y, n, 10, 60, 28, 44, 4, 8, C_DUST, 20)
+            s.spawn_ring_burst(PK_EMBER, x, y, n, 80, 220, 12, 22, 2, 3, 8, 60)
+        }
+        9 => { // Scoop: broad sand cloud, almost no flash
+            s.add_ring(x, y, radius + 10, 22, 9, 9, RK_DUST)
+            s.spawn_ring_burst(PK_SMOKE, x, y, n + 3, 16, 90, 32, 50, 5, 10, C_DUST, 26)
+            s.spawn_ring_burst(PK_DEBRIS, x, y, n + 3, 100, 320, 20, 38, 2, 4, C_SOIL_LIGHT, 150)
+            s.spawn_ring_burst(PK_GLOW, x, y, n, 10, 50, 8, 12, 4, 6, 9, 0)
+        }
+        10 => { // Mudslinger: heavy mud clods
+            s.add_ring(x, y, radius + 8, 20, 10, 10, RK_DUST)
+            s.spawn_ring_burst(PK_DEBRIS, x, y, n + 5, 90, 300, 24, 42, 3, 5, C_SOIL_DARK, 160)
+            s.spawn_ring_burst(PK_SMOKE, x, y, n + 1, 10, 60, 30, 48, 5, 9, C_DUST, 20)
+        }
+        11 => { // Spire: periwinkle sparkles rising
+            s.spawn_ring_burst(PK_GLOW, x, y, n + 2, 20, 120, 10, 20, 3, 6, 11, 60)
+            s.spawn_ring_burst(PK_EMBER, x, y, n + 2, 40, 180, 20, 34, 2, 3, 11, 120)
+        }
+        12 => { // Cinder Flow: fiery splash
+            s.add_ring(x, y, radius + 8, 14, 12, 12, RK_DUST)
+            s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 20, 120, 8, 16, 4, 7, 12, 0)
+            s.spawn_ring_burst(PK_EMBER, x, y, n + 2, 60, 260, 18, 32, 2, 4, 12, 60)
+            s.spawn_ring_burst(PK_SMOKE, x, y, n, 8, 50, 28, 44, 4, 7, C_SMOKE, 24)
+        }
+        13 => { // Sky Lance: cyan electric column burst
+            s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 20, 120, 10, 18, 4, 8, 13, 0)
+            s.spawn_ring_burst(PK_EMBER, x, y, n + 2, 100, 320, 16, 30, 2, 3, 13, 140)
+            s.spawn_ring_burst(PK_SMOKE, x, y, n, 10, 60, 26, 40, 4, 8, C_SMOKE, 24)
+        }
+        14 => { // Arc Coil: blue-violet electric burst
+            s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 40, 200, 6, 14, 3, 6, 14, 0)
+            s.spawn_ring_burst(PK_EMBER, x, y, n + 3, 160, 420, 10, 20, 2, 3, 14, 80)
+        }
+        15 => { // Seeker: mint pulse
+            s.spawn_ring_burst(PK_GLOW, x, y, n, 20, 100, 8, 14, 3, 6, 15, 0)
+            s.spawn_ring_burst(PK_EMBER, x, y, n + 1, 100, 260, 14, 24, 2, 3, 15, 60)
+        }
+        16 => { // Shove: wide pale dust ring
+            s.add_ring(x, y, radius + 20, 20, 16, 16, RK_DUST)
+            s.spawn_ring_burst(PK_SMOKE, x, y, n + 2, 30, 140, 26, 42, 5, 10, C_DUST, 14)
+            s.spawn_ring_burst(PK_DEBRIS, x, y, n + 2, 160, 360, 18, 32, 2, 4, C_SOIL_LIGHT, 80)
+        }
+        17 => { // Vortex: magenta inward spiral
+            s.add_ring(x, y, radius + 16, 22, 17, 17, RK_VORTEX)
+            s.spawn_ring_burst(PK_GLOW, x, y, n + 2, 20, 120, 10, 20, 3, 7, 17, 0)
+            s.spawn_inward(x, y, n + 2, 17)
+        }
+        18 => { // Echo: pale double ring
+            s.add_ring(x, y, radius + 12, 20, 18, 18, RK_ECHO)
+            s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 20, 110, 8, 16, 3, 6, 18, 0)
+        }
+        19 => { // Meteor Call: fiery impact
+            s.add_ring(x, y, radius + 14, 24, 19, 19, RK_SHOCK)
+            s.spawn_ring_burst(PK_GLOW, x, y, n + 1, 20, 130, 8, 16, 4, 8, 19, 0)
+            s.spawn_ring_burst(PK_EMBER, x, y, n + 4, 100, 380, 20, 36, 2, 4, 19, 100)
+            s.spawn_ring_burst(PK_SMOKE, x, y, n + 2, 20, 100, 32, 54, 5, 10, C_SMOKE, 30)
+            s.spawn_ring_burst(PK_DEBRIS, x, y, n + 1, 140, 360, 22, 40, 2, 5, C_SOIL_DARK, 160)
+        }
+        _ => {}
+    }
 }
 
 /// Tank hit VFX: brief glow/ember burst and a little smoke at the tank.

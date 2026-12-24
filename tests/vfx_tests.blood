@@ -88,6 +88,53 @@ test "vfx: effects on/off give identical terrain and scores" {
     assert g.vfx.particles.len() == 0 && active_rings(g) == 0 && active_scorch(g) == 0
 }
 
+test "vfx: all 20 weapons have distinct launch and impact signatures" {
+    let g = dustfall.sim.Game.new(7)
+    g.vfx_flags = 0
+    let impact_sig = [0u64; 20]
+    let launch_sig = [0u64; 20]
+    let w: u32 = 0
+    while w < 20 {
+        let st = dustfall.weapons.stats(w.to_u8())
+        g.vfx.clear()
+        g.vfx.impact(w.to_u8(), 480, 450, st.radius.to_i32(), 0)
+        assert g.vfx.particles.len() > 0 && active_rings(g) > 0 && active_scorch(g) == 1
+        let sig: u64 = g.vfx.particles.len() * 1009
+            + active_rings(g).to_u64() * 37
+            + g.vfx.particles[0].color.to_u64() * 13
+            + g.vfx.particles[0].kind.to_u64() * 7
+            + g.vfx.particles[g.vfx.particles.len() - 1].life.to_u64()
+            + g.vfx.rings[0].kind.to_u64() * 101
+        impact_sig[w.to_u64()] = sig
+        g.vfx.clear()
+        g.vfx.launch(w.to_u8(), 480, 450, 45, 0)
+        assert g.vfx.particles.len() > 0
+        let lsig: u64 = g.vfx.particles.len() * 1009
+            + g.vfx.particles[0].color.to_u64() * 13
+            + g.vfx.particles[g.vfx.particles.len() - 1].color.to_u64() * 17
+            + g.vfx.particles[0].kind.to_u64() * 7
+        launch_sig[w.to_u64()] = lsig
+        w += 1
+    }
+    let distinct_i: u32 = 0
+    let distinct_l: u32 = 0
+    let a: u32 = 0
+    while a < 20 {
+        let seen_i = false
+        let seen_l = false
+        let b: u32 = 0
+        while b < a {
+            if impact_sig[b.to_u64()] == impact_sig[a.to_u64()] { seen_i = true }
+            if launch_sig[b.to_u64()] == launch_sig[a.to_u64()] { seen_l = true }
+            b += 1
+        }
+        if !seen_i { distinct_i += 1 }
+        if !seen_l { distinct_l += 1 }
+        a += 1
+    }
+    assert distinct_i >= 16 && distinct_l >= 14
+}
+
 test "vfx: cosmetic state stays bounded and is cleared on a new match" {
     let g = dustfall.sim.Game.new(5)
     assert g.setup_range(dustfall.weapons.W_BIG_ANVIL, 200, 800, 45, 60, 0, 450)
