@@ -165,10 +165,35 @@ priv fn process_seed(
     detached
 }
 
+/// True when `(x, y)` is inside a tank's body rectangle (never overwritten by dirt).
+pub fn in_tank_body(tanks: [dustfall.tank.Tank; 2], x: i32, y: i32) -> bool {
+    let k = 0u64
+    while k < 2 {
+        let t = tanks[k]
+        if x >= t.x - dustfall.tank.HALF_WIDTH && x <= t.x + dustfall.tank.HALF_WIDTH
+            && y >= t.y - dustfall.tank.HEIGHT && y <= t.y {
+            return true
+        }
+        k += 1
+    }
+    false
+}
+
 /// Advances all falling dirt cells one fixed step. Cells that reach solid ground (or
 /// the bottom) are written back into the terrain mask and removed from `cells`.
 /// Returns the number of cells that landed this step.
 pub fn step_dirt(mut cells: Vec<DirtCell>, mut terrain: dustfall.terrain.Terrain) -> u32 {
+    let far = dustfall.tank.Tank { x: -1000, y: -1000, aim: 0, power: 0, color: 0 }
+    step_dirt_tanks(mut cells, mut terrain, [far, far])
+}
+
+/// Like `step_dirt`, but never lets falling dirt land inside or overwrite a tank:
+/// cells rest on top of a tank's body instead (which can bury it).
+pub fn step_dirt_tanks(
+    mut cells: Vec<DirtCell>,
+    mut terrain: dustfall.terrain.Terrain,
+    tanks: [dustfall.tank.Tank; 2],
+) -> u32 {
     let landed: u32 = 0
     let i = 0u64
     while i < cells.len() {
@@ -177,14 +202,18 @@ pub fn step_dirt(mut cells: Vec<DirtCell>, mut terrain: dustfall.terrain.Terrain
         c.y += c.vy / DT
         let py = (c.y >> 16).to_i32()
         let target = if py >= H { H - 1 } else { py }
-        // If another cell already landed in this spot, lift this one out of it.
+        // If another cell already landed here or a tank occupies this spot, lift
+        // this cell out until it is in open air above both.
         let spot = target
-        while spot > 0 && terrain.solid(c.x, spot) {
+        while spot > 0 && (terrain.solid(c.x, spot) || in_tank_body(tanks, c.x, spot)) {
             spot -= 1
         }
-        let blocked = spot >= H - 1 || terrain.solid(c.x, spot + 1)
+        let occupied = terrain.solid(c.x, spot) || in_tank_body(tanks, c.x, spot)
+        let blocked = spot >= H - 1 || terrain.solid(c.x, spot + 1) || in_tank_body(tanks, c.x, spot + 1)
         if blocked {
-            terrain.set_solid(c.x, spot, true)
+            if !occupied {
+                terrain.set_solid(c.x, spot, true)
+            }
             landed += 1
             let last = cells.len() - 1
             cells[i] = cells[last]

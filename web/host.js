@@ -32,7 +32,7 @@ const el = {
   weaponName: $('weapon-name'), weaponMeta: $('weapon-meta'), weaponDesc: $('weapon-desc'),
   weaponDot: $('weapon-dot'), weaponLeft: $('weapon-left'),
   weaponBtns: [$('weapon-prev'), $('weapon-next')],
-  toolBtns: [$('target-left'), $('target-right'), $('reset-map')],
+  toolBtns: [$('target-left'), $('target-right'), $('test-pillar'), $('test-bury'), $('reset-map')],
   hold: [...document.querySelectorAll('#deck .btn.hold')],
   moveBtns: [$('move-left'), $('move-right')],
   fireBtn: $('fire'),
@@ -98,7 +98,7 @@ function weaponInfo(id) {
 // Action codes shared with src/core/sim.blood and src/app/exports.blood.
 const KEY_ACTIONS = {
   ArrowLeft: 1, ArrowRight: 2, ArrowUp: 3, ArrowDown: 4, Space: 5, KeyA: 6, KeyD: 7,
-  KeyQ: 9, KeyE: 10, KeyZ: 11, KeyX: 12, KeyR: 13,
+  KeyQ: 9, KeyE: 10, KeyZ: 11, KeyX: 12, KeyR: 13, KeyT: 14, KeyB: 15,
 };
 const held = new Set();
 
@@ -222,7 +222,7 @@ function wireButtons() {
 let bannerTimer = 0;
 function showBanner(turn, volley, practice) {
   if (practice) {
-    el.banner.innerHTML = 'PRACTICE RANGE<span class="sub">PICK A WEAPON · TARGET Z / X · RESET R</span>';
+    el.banner.innerHTML = 'PRACTICE RANGE<span class="sub">TARGET Z / X · PILLAR T · BURY B · RESET R</span>';
     el.banner.classList.remove('p1', 'p2');
     el.banner.classList.add('practice', 'show');
   } else {
@@ -295,7 +295,7 @@ function refreshWeaponCard(id, mode) {
   }
   const info = weaponInfo(id);
   el.weaponName.textContent = info.name;
-  const preview = info.behaviour >= 5 ? ' · preview' : '';
+  const preview = info.behaviour >= 7 ? ' · preview' : '';
   el.weaponMeta.textContent = `${info.points} pts · r${info.radius} · cap ${info.cap}${preview}`;
   el.weaponDesc.textContent = info.desc;
   el.weaponDot.style.background = SWATCH[info.color] || '#ffcf7a';

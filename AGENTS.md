@@ -1,14 +1,16 @@
 # AGENTS.md — Dustfall Duel
 
 Original turn-based artillery game in the Blood language. Read `docs/PLAN.md`
-first. **Phase 3 (Weapons) Batch A is complete: weapons framework, practice
-range, match dealing/selection, and the 8 Batch A weapons (Thumper, Big Anvil,
-Pinpoint, Trident, Hailstorm, Lantern Rain, Skipjack, Tumbler). Batches B
-(terrain) and C (energy/control/special) are next — do not start them without
-being asked.** The other 12 weapons exist in the data table with their own
-points/cap/radius/colour/sound but temporarily run as plain blasts
-(`BEH_BLAST`) until their batch lands. Commit after each working step and run
-`blood check` after every change.
+first. **Phase 3 (Weapons) Batches A and B are complete: framework, practice
+range, match dealing/selection, Batch A (Thumper, Big Anvil, Pinpoint, Trident,
+Hailstorm, Lantern Rain, Skipjack, Tumbler) and Batch B terrain weapons (Mole,
+Scoop, Mudslinger, Spire). Batch C (energy/control/special: Cinder Flow, Sky
+Lance, Arc Coil, Seeker, Shove, Vortex, Echo, Meteor Call) is next — do not
+start it without being asked.** The 8 Batch C weapons exist in the data table
+with their own points/cap/radius/colour/sound and future behaviour tags but
+temporarily run as plain blasts (`resolve_impact` only special-cases terrain
+weapons). Commit after each working step and run `blood check` after every
+change.
 
 ## Toolchain (pinned)
 
@@ -77,9 +79,11 @@ Before calling a change done: `blood check`, `blood lint`,
   - **Moves:** `A`/`D` or deck buttons, `MOVES_PER_MATCH = 4` per player,
     `MOVE_PX = 24` px per move, blocked when the ground height at the target
     or midpoint differs from the tank's row by more than
-    `MOVE_MAX_CLIMB = 14` px, or when the tank would leave the field. The
-    slide takes `MOVE_ANIM_STEPS = 12` steps; firing and further moves are
-    blocked while sliding.
+    `MOVE_MAX_CLIMB = 14` px, when the tank would leave the field, or when
+    the target tank body contains solid dirt (`body_clear`: a buried tank
+    cannot drive through dirt until it is cleared). The slide takes
+    `MOVE_ANIM_STEPS = 12` steps; firing and further moves are blocked while
+    sliding.
   - **Wind:** signed acceleration in px/s^2, `WIND_MIN..WIND_MAX = -40..40`
     (`+` blows right), added to `vx` every step of a projectile. Drawn from
     the game RNG at match start and again after each completed volley; the
@@ -96,14 +100,37 @@ Before calling a change done: `blood check`, `blood lint`,
     colour/sound ids) as data rows (`Stats`: points, cap, radius,
     score_radius, color, sound, sparks, behaviour, p1..p6). The sim dispatches
     only on `behaviour` (`BEH_BLAST`, `BEH_SPLIT`, `BEH_FLARE`, `BEH_BOUNCE`,
-    `BEH_ROLL`; later batches add the rest). No per-weapon checks in the loop.
+    `BEH_ROLL`, `BEH_TUNNEL`, `BEH_TERRAIN`; Batch C tags exist but currently
+    fall through to plain blasts). No per-weapon checks in the loop.
     Batch A: Thumper (basic blast), Big Anvil (wide blast), Pinpoint (tiny
     high-score blast), Trident (3-shell fan at apex), Hailstorm (8 scatter
     bomblets at apex), Lantern Rain (6 slow flares, fuse 300 steps, gravity
     90 px/s², wind ×1.5), Skipjack (up to 3 bounces, restitution 40%, extra
     ground friction 55%, min speed 55 px/s), Tumbler (rolls downhill:
     cap 260 px/s, 45 px/s² per slope px, brake 420 uphill / 140 flat, stop
-    < 20 px/s or 360 steps). Later-batch weapons run as `BEH_BLAST` previews.
+    < 20 px/s or 360 steps).
+    Batch B (named tuning constants in `weapons.blood`; tactical tools with
+    low direct damage):
+    - **Mole** (60 pts / cap 60 / r20 / sr44, `BEH_TUNNEL`): enters the ground
+      at first contact and tunnels along its velocity direction for 240 px
+      (radius 13, speed kept 70%, min 200 px/s), carving a tube, then blasts.
+      Support is re-checked along the tunnel midpoint so undermined pillars fall.
+    - **Scoop** (10 pts / cap 10 / r58 / sr30, `BEH_TERRAIN` op 0): carves a
+      116×44 px elliptical bowl, detaches unsupported dirt; tiny direct damage.
+    - **Mudslinger** (20 pts / cap 20 / r46 / sr36, op 1): drops a 110×48 px
+      parabolic mound on the local surface; buries tanks in a pocket (tank
+      body cells are never written).
+    - **Spire** (20 pts / cap 20 / r28 / sr32, op 2): raises a 30×96 px
+      narrow pillar from the impact point; blocks shots. If a tank blocks the
+      pillar footprint, the dirt above it detaches and falls onto its roof.
+    - **Edge rules:** added dirt (Mudslinger, Spire, falling dirt) never
+      overwrites a tank body and never lifts/moves a tank; tank support is the
+      first solid cell at or below its base row (`support_y`), so a buried tank
+      stays buried, while removing dirt under a tank/pillar makes it fall.
+      A buried tank can still aim and fire; a shot blocked along the barrel
+      (pivot → muzzle crosses solid) explodes at the first solid pixel and can
+      hurt its owner. A buried tank cannot drive until its body is clear.
+      Terrain ops clamp to the field (edge effects stay in bounds).
   - **Combat pipeline:** up to 16 projectiles (`Projectile`, `fresh` flag
     skips the first tick), parallel trails (`Vec<Trail>`, 128 points), 16
     delayed effects (`Effect`), 12 flashes. A turn is `InFlight` while any
@@ -118,16 +145,22 @@ Before calling a change done: `blood check`, `blood lint`,
     (weapon not consumed, player 1 keeps the turn, scores accumulate), wind 0,
     unlimited moves (`PRACTICE_MOVES = 99`, shown as ∞), target tank movable
     Z/X (24 px, clamped to field), R resets the map (fresh terrain, keeps
-    weapon, clears scores). Match: each player is dealt 10 distinct random
+    weapon, clears scores), plus practice-only test tools: T Pillar (raises a
+    Spire-sized pillar between the tanks) and B Bury (drops a Mudslinger-sized
+    mound over the shooter) so the Batch B edge cases can be tried directly.
+    Match: each player is dealt 10 distinct random
     weapons (Fisher-Yates on the 20 ids after the volley-1 wind draw: P1 gets
     the first 10, P2 the last 10); each used once, auto-advance to the next
     unused slot, Q/E cycles only unused slots. Rematch deals fresh weapons.
   - **Shell leaving the field** through a side or the bottom ends the flight
     (`Outcome.Gone`): no crater, no score; a short settle then ends the turn.
   - **Settling:** unsupported dirt (solid cells no longer connected to the
-    bottom row or side walls) detaches and falls as animated cells, then tanks
-    drop onto the remaining ground (no fall damage). A tank whose column is
-    blasted away comes to rest on the bottom row (y = 599).
+    bottom row or side walls) detaches and falls as animated cells
+    (`settle.step_dirt_tanks` never writes into a tank body — falling dirt
+    rests on top of a tank), then tanks drop onto the first solid cell at or
+    below their base (`support_y`; no fall damage, never lifted through dirt).
+    A tank whose column is blasted away comes to rest on the bottom row
+    (y = 599).
   - **Match end:** after player 2's 10th shot settles, higher score wins,
     equal scores are a draw. Rematch draws a new map seed from the game RNG
     and resets scores, volleys, moves, wind, tanks, weapons and terrain.
@@ -157,7 +190,8 @@ Before calling a change done: `blood check`, `blood lint`,
   - `df_input(handle, action, down)`: 1 left, 2 right, 3 power up, 4 power
     down, 5 fire, 6 move left, 7 move right, 8 rematch, 9 weapon prev (Q),
     10 weapon next (E), 11 target left (Z, practice), 12 target right (X,
-    practice), 13 reset map (R, practice).
+    practice), 13 reset map (R, practice), 14 test pillar (T, practice),
+    15 test bury (B, practice).
   - `df_pop_event(handle) -> u64` packed event (0 = empty).
   - `df_hud(handle) -> u64`: angle 0..7, power 8..15, phase 16..18 (0 Aiming,
     1 InFlight, 2 Settling, 3 Results), turn bit 19, volley 20..23, wind+64
@@ -175,7 +209,8 @@ Before calling a change done: `blood check`, `blood lint`,
     crater px 23..38, last shot exploded bit 39, active projectiles 40..44,
     active effects 45..49, falling dirt cells 50..61 (clamped 12 bits).
   - Test-only: `df_test_scenario(handle, id)` (ids 0..6), `df_test_setup`,
-    `df_test_tank`, `df_test_fill`, `df_debug_solid`, `df_terrain_hash`.
+    `df_test_tank`, `df_test_fill`, `df_test_impact(handle, weapon, x, y)`,
+    `df_debug_solid`, `df_terrain_hash`.
 - **Wasm memory:** `blood_alloc`/terrain rebuilds can grow Wasm memory and
   detach JS typed-array views. `web/host.js` rebuilds its `ImageData` view
   whenever `ex.memory.buffer` changes (`refreshPixelView`). Keep the pixel
@@ -193,11 +228,11 @@ package.blood              Blood package (name dustfall, toolchain 0.0.22, ffi d
 src/core/field.blood       constants: field, 120 Hz, physics, match rules (volleys, moves, wind ±40, scoring, practice moves)
 src/core/rng.blood         SplitMix64 seeded RNG
 src/core/trig.blood        integer sin/cos tables (0..180 and wrapped 360)
-src/core/terrain.blood     solid/empty mask, hilly generation + blended tank pads, carve_circle, fill_rect, hash
+src/core/terrain.blood     solid/empty mask, hilly generation + blended tank pads, carve_circle, carve_bowl, fill_rect, hash
 src/core/tank.blood        tank placement, own aim/power, muzzle geometry
 src/core/ballistics.blood  fixed-point shell, wind, swept collision (<= 1/4 px substeps), trail ring
 src/core/scoring.blood     hitbox distance, linear blast points (weapon max/radius), match outcome
-src/core/settle.blood      falling dirt: support check near crater, DirtCell simulation (appends for multi-blast)
+src/core/settle.blood      falling dirt: support check near crater, DirtCell simulation (appends for multi-blast; step_dirt_tanks avoids tank bodies)
 src/core/fx.blood          deterministic palette-tinted spark bursts (i32 Q16.16, single-pass step, append bursts)
 src/core/palette.blood     shared neon palette (20 weapon colours + warm white)
 src/core/projectile.blood  Projectile (<=64 B), Trail, Effect, Flash structs and pools constants
@@ -205,7 +240,7 @@ src/weapons/weapons.blood  20-weapon data table: stats, behaviour tags, names, d
 src/core/sim.blood         Game state, modes, loadouts, selection, projectiles, effects, behaviours, blasts, settle, rematch, events
 src/app/render.blood       RGBA software renderer (sky, ridges, strata, dirt, tanks, trails/shells, fx, edge markers)
 src/app/exports.blood      df_* Wasm exports
-tests/*_tests.blood        VM tests (rng, terrain, ballistics, scoring, settle, sim, match, weapons)
+tests/*_tests.blood        VM tests (rng, terrain, ballistics, scoring, settle, sim, match, weapons, terrain_weapons)
 web/index.html, host.js, audio.js   thin browser host, weapon card + mode toggle, Web Audio synth per weapon (no assets)
 web/dustfall.wasm          build output (gitignored)
 tools/build.mjs            blood build wrapper
@@ -216,16 +251,28 @@ docs/                      PLAN.md, capability.md, blood-version.md, blood-issue
 experiments/capability/    Phase 1 capability probes (separate packages, not part of game)
 ```
 
-### Where things go next (Phase 3 Batches B/C+, not yet built)
+### Where things go next (Phase 3 Batch C+, not yet built)
 
-- Batch B (terrain): Mole (tunnel), Scoop, Mudslinger, Spire — implement
-  `BEH_TUNNEL` / `BEH_TERRAIN` in the shared pipeline, using the params already
-  in `weapons.blood`; replace their `BEH_BLAST` placeholder rows and tests.
 - Batch C (energy/control/special): Cinder Flow, Sky Lance, Arc Coil, Seeker,
-  Shove, Vortex, Echo, Meteor Call — `BEH_LIQUID/BEAM/CHAIN/HOMING/KNOCKBACK/
-  VORTEX/ECHO/METEOR` (Echo/Meteor use the existing `Effect` slots).
+  Shove, Vortex, Echo, Meteor Call — implement `BEH_LIQUID/BEAM/CHAIN/HOMING/
+  KNOCKBACK/VORTEX/ECHO/METEOR` (Echo/Meteor use the existing `Effect` slots;
+  the data rows already carry their params and tags, and currently fall
+  through to plain blasts). Replace `is_placeholder` checks/tests then.
 - Detailed VFX are Phase 4; no draft, AI or menu yet (Phases 6+).
 - Tests go in `tests/<area>_tests.blood` with `namespace dustfall.tests.<area>`.
+
+## Test coverage map (Phase 3 Batch B DONE WHEN)
+
+| Requirement | VM tests (`blood test --engine vm`) | Wasm (`node tools/wasm-check.mjs`) |
+|---|---|---|
+| Batch B weapons: Mole, Scoop, Mudslinger, Spire | `terrain weapons: Batch B data is named, tactical and implemented`, `Mole tunnels through dirt then blasts`, `Scoop carves a wide shallow bowl`, `Mudslinger drops a parabolic mound`, `Spire raises a narrow grounded pillar`, `Spire pillar blocks shots` | stats + fingerprints: Mole (760,599) `0x0291718F14CF7CC2`, Scoop 4061 px `0xF5EE9BF6D5A617E0`, Mudslinger `0x49F8A0A30912AC69`, Spire `0x9CAE491AF9455DA5` |
+| Point caps (tactical, low direct damage) | `terrain weapons: Batch B per-turn caps` (Mole 60, Scoop 10, Mudslinger 20, Spire 20, self-hits capped for recipient) | Wasm Mudslinger double-blast cap 20; stats carry caps |
+| Added dirt never overwrites a tank or moves it | `Mudslinger mound buries a tank without overwriting it`, `Spire at a tank never overwrites or moves it`, `falling dirt lands on a tank, never inside it` | Wasm bury/spire body-empty + roof checks; falling dirt VM test |
+| Buried tank aims/fires; barrel block hurts owner; cannot drive until cleared | `buried tank aims and fires; blocked barrel hurts owner; drive blocked until cleared` (aim 46, power 61, impact near tank, score to P2, move fails then succeeds) | Wasm same via ABI (bury tool, impact (208,420), scores [0,98], move blocked then x=224) |
+| Removing dirt under tank/pillar makes it fall | `Scoop removes dirt under a tank, and the tank falls`, `Scoop removes dirt under a pillar, and it falls`, `Mole tunnel under a pillar makes the pillar top fall` | Wasm Scoop tank drop y=445, Scoop pillar detach (dirt 1304), Mole pillar detach (dirt 1723, top 376) |
+| Effects at field edges stay in bounds | `field edge effects stay in bounds (Spire, Mudslinger)`, `field edge effects stay in bounds (Scoop, Mole)` | Wasm Spire at x=0, Mudslinger at x=959 clipped |
+| Practice range tools for each case | `practice range pillar and bury tools work only in practice` | Wasm Pillar/Bury inputs; play-test Bury (drive blocked, blocked shot, clear+drive), Pillar blocks shot, Mole/Scoop/Mudslinger/Spire live cards + sounds + screenshots |
+| Holds 60 fps | `df_render` ~2 ms/frame in Node | `tools/play-test.mjs`: start, Hailstorm multi-blast, after rematch all > 130 fps |
 
 ## Test coverage map (Phase 3 Batch A DONE WHEN)
 

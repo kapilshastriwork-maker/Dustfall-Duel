@@ -96,6 +96,39 @@ pub fn Terrain.carve_circle(mut t: Terrain, cx: i32, cy: i32, r: i32) -> u32 {
     removed
 }
 
+/// Removes every solid pixel inside the ellipse `(cx, cy)` with horizontal radius `rx`
+/// and vertical radius `ry` (clipped to the field). Returns the number of pixels removed.
+pub fn Terrain.carve_bowl(mut t: Terrain, cx: i32, cy: i32, rx: i32, ry: i32) -> u32 {
+    if rx <= 0 || ry <= 0 { return 0 }
+    let rx2 = rx.to_i64() * rx.to_i64()
+    let ry2 = ry.to_i64() * ry.to_i64()
+    let limit = rx2 * ry2
+    let x0 = clamp_i32(cx - rx, 0, W - 1)
+    let x1 = clamp_i32(cx + rx, 0, W - 1)
+    let y0 = clamp_i32(cy - ry, 0, H - 1)
+    let y1 = clamp_i32(cy + ry, 0, H - 1)
+    let removed: u32 = 0
+    let y = y0
+    while y <= y1 {
+        let dy = (y - cy).to_i64()
+        let dy2 = dy * dy
+        let x = x0
+        while x <= x1 {
+            let dx = (x - cx).to_i64()
+            if dx * dx * ry2 + dy2 * rx2 <= limit {
+                let i = (y * W + x).to_u64()
+                if t.mask[i] != 0 {
+                    t.mask[i] = 0
+                    removed += 1
+                }
+            }
+            x += 1
+        }
+        y += 1
+    }
+    removed
+}
+
 /// FNV-1a over the mask: a compact identity for tests and debugging.
 @overflow(wrap)
 pub fn Terrain.hash(t: Terrain) -> u64 {

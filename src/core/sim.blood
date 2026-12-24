@@ -49,6 +49,8 @@ pub const INPUT_WEAPON_NEXT: u32 = 10
 pub const INPUT_TARGET_LEFT: u32 = 11
 pub const INPUT_TARGET_RIGHT: u32 = 12
 pub const INPUT_RESET_MAP: u32 = 13
+pub const INPUT_TEST_PILLAR: u32 = 14
+pub const INPUT_TEST_BURY: u32 = 15
 
 /// Events emitted by the core. Each event is packed as
 /// `code | a << 8 | b << 24 | c << 40` (three 16-bit fields).
@@ -302,6 +304,14 @@ pub fn Game.input(mut g: Game, action: u32, down: bool) -> bool {
         if down { return g.reset_map() }
         return true
     }
+    if action == INPUT_TEST_PILLAR {
+        if down { return g.practice_pillar() }
+        return true
+    }
+    if action == INPUT_TEST_BURY {
+        if down { return g.practice_bury() }
+        return true
+    }
     false
 }
 
@@ -388,6 +398,38 @@ pub fn Game.reset_map(mut g: Game) -> bool {
     true
 }
 
+/// Practice only: raises a test pillar between the tanks (to try Scoop/Mole under
+/// a pillar, or shooting into cover). Never overwrites a tank.
+pub fn Game.practice_pillar(mut g: Game) -> bool {
+    if g.mode != .Practice || g.phase != .Aiming || g.move_anim.active { return false }
+    let cx = clamp_i32((g.tanks[0].x + g.tanks[1].x) / 2, 0, W - 1)
+    let cy = clamp_i32(g.terrain.surface_y(cx), 0, H - 1)
+    let st = dustfall.weapons.stats(dustfall.weapons.W_SPIRE)
+    let added = g.add_pillar(cx, cy, st.p2, st.p3)
+    if added > 0 {
+        g.emit3(EVENT_DIRT, added, 0u32, 0u32)
+        return true
+    }
+    false
+}
+
+/// Practice only: drops a Mudslinger-style mound over the shooter tank so the
+/// buried-tank rules (aim/fire blocked at barrel, cannot drive until cleared)
+/// can be tried directly. Never overwrites the tank.
+pub fn Game.practice_bury(mut g: Game) -> bool {
+    if g.mode != .Practice || g.phase != .Aiming || g.move_anim.active { return false }
+    let t = g.tanks[g.turn.to_u64()]
+    let cx = t.x
+    let cy = clamp_i32(g.terrain.surface_y(cx), 0, H - 1)
+    let st = dustfall.weapons.stats(dustfall.weapons.W_MUDSLINGER)
+    let added = g.add_mound(cx, cy, st.p2, st.p3)
+    if added > 0 {
+        g.emit3(EVENT_DIRT, added, 0u32, 0u32)
+        return true
+    }
+    false
+}
+
 /// Switches between match (0) and practice (1) on a fresh map.
 pub fn Game.set_mode(mut g: Game, mode: u32) -> bool {
     let target = if mode == 1 { Mode.Practice } else { Mode.Match }
@@ -451,6 +493,9 @@ pub fn Game.try_move(mut g: Game, dir: i32) -> bool {
     let my = g.terrain.surface_y(mx)
     if my >= H { return false }
     if abs_i32(my - t.y) > dustfall.field.MOVE_MAX_CLIMB { return false }
+    // A buried tank cannot drive through dirt; once the dirt around its body is
+    // cleared the same step becomes legal again.
+    if !body_clear(g.terrain, tx, ty) { return false }
     if g.mode == .Match { g.moves_left[ti] -= 1 }
     g.move_anim = MoveAnim { active: true, from_x: t.x, from_y: t.y, to_x: tx, to_y: ty, step: 0 }
     true
@@ -615,9 +660,35 @@ priv fn Game.spawn_projectile(
     -1
 }
 
+/// True when the barrel from the turret pivot to the muzzle crosses solid terrain.
+/// Returns `(blocked, x, y)` with the first solid pixel hit along the barrel.
+priv fn barrel_block(terrain: dustfall.terrain.Terrain, t: dustfall.tank.Tank) -> (bool, i32, i32) {
+    let px = t.x.to_i64() * FP
+    let py = (t.y - dustfall.tank.PIVOT_HEIGHT).to_i64() * FP
+    let cx = dustfall.trig.cos_q16(t.aim)
+    let sy = dustfall.trig.sin_q16(t.aim)
+    let i: i64 = 1
+    while i <= dustfall.tank.BARREL_LEN.to_i64() {
+        let sx = ((px + cx * i) >> 16).to_i32()
+        let syy = ((py - sy * i) >> 16).to_i32()
+        if terrain.solid(sx, syy) {
+            return (true, sx, syy)
+        }
+        i += 1
+    }
+    (false, 0, 0)
+}
+
 /// Launches the weapon's first projectile from the firing tank's muzzle.
+/// A buried tank can still aim and fire; when dirt blocks the barrel the shot
+/// explodes right there (which can damage its owner).
 priv fn Game.launch_weapon(mut g: Game, weapon: u8, owner: u8, t: dustfall.tank.Tank) {
     let st = dustfall.weapons.stats(weapon)
+    let (blocked, bx, by) = barrel_block(g.terrain, t)
+    if blocked {
+        g.do_blast(weapon, owner, bx, by)
+        return
+    }
     let (mx, my) = dustfall.tank.muzzle_fp(t.x, t.y, t.aim)
     let p = clamp_i32(t.power, 0, 100).to_i64()
     let vx = dustfall.trig.cos_q16(t.aim) * p * dustfall.field.POWER_SCALE
@@ -627,6 +698,8 @@ priv fn Game.launch_weapon(mut g: Game, weapon: u8, owner: u8, t: dustfall.tank.
         dustfall.proj.PK_BOUNCE
     } else if st.behaviour == dustfall.weapons.BEH_ROLL {
         dustfall.proj.PK_ROLL
+    } else if st.behaviour == dustfall.weapons.BEH_TUNNEL {
+        dustfall.proj.PK_TUNNEL
     } else {
         dustfall.proj.PK_SHELL
     }
@@ -671,6 +744,10 @@ priv fn Game.step_one_projectile(mut g: Game, idx: u64) {
     let st = dustfall.weapons.stats(p.weapon)
     if p.kind == dustfall.proj.PK_ROLL && p.rolling {
         g.step_roll(idx, p, st)
+        return
+    }
+    if p.kind == dustfall.proj.PK_TUNNEL && p.rolling {
+        g.step_tunnel(idx, p, st)
         return
     }
     if p.kind == dustfall.proj.PK_FLARE {
@@ -734,6 +811,10 @@ priv fn Game.step_one_projectile(mut g: Game, idx: u64) {
                 g.begin_roll(idx, p, st, x, y)
                 return
             }
+            if p.kind == dustfall.proj.PK_TUNNEL && !p.rolling {
+                g.begin_tunnel(idx, p, st, x, y)
+                return
+            }
             g.finish_projectile(idx, p, p.x, p.y)
         }
     }
@@ -778,6 +859,7 @@ priv fn sweep_projectile(mut p: dustfall.proj.Projectile, terrain: dustfall.terr
 /// Deactivates a projectile, records its last point and resolves its weapon impact.
 priv fn Game.finish_projectile(mut g: Game, idx: u64, p: dustfall.proj.Projectile, x_fp: i64, y_fp: i64) {
     let q = p
+    let was_tunnel = q.kind == dustfall.proj.PK_TUNNEL && q.rolling
     q.active = false
     q.x = x_fp
     q.y = y_fp
@@ -786,6 +868,80 @@ priv fn Game.finish_projectile(mut g: Game, idx: u64, p: dustfall.proj.Projectil
     let cx = clamp_i32((x_fp >> 16).to_i32(), 0, W - 1)
     let cy = clamp_i32((y_fp >> 16).to_i32(), 0, H - 1)
     g.resolve_impact(q.weapon, q.owner, cx, cy)
+    if was_tunnel {
+        // The tunnel itself can have undermined dirt far from the final blast:
+        // re-check support around the middle of the tunnel path.
+        let st = dustfall.weapons.stats(q.weapon)
+        let spd = isqrt_i64(q.vx * q.vx + q.vy * q.vy)
+        let half = (st.p2 / 2).to_i64()
+        let mx = if spd > 0 { cx - ((q.vx * half) / spd).to_i32() } else { cx }
+        let my = if spd > 0 { cy - ((q.vy * half) / spd).to_i32() } else { cy }
+        let r = st.p2 / 2 + st.p1 + 2
+        let n = dustfall.settle.detach_unsupported(mut g.terrain, mut g.work, mut g.dirt, mx, my, r)
+        if n > 0 {
+            g.dirt_fell += n
+            g.emit3(EVENT_DIRT, n, 0u32, 0u32)
+        }
+    }
+}
+
+/// A Mole shell has hit terrain: it enters the ground and tunnels along its
+/// direction of travel, carving a tube, until the tunnel length is used up.
+priv fn Game.begin_tunnel(mut g: Game, idx: u64, p: dustfall.proj.Projectile, st: dustfall.weapons.Stats, tx: i32, ty: i32) {
+    let q = p
+    q.rolling = true
+    q.fresh = false
+    let speed = isqrt_i64(p.vx * p.vx + p.vy * p.vy)
+    let ux = if speed > 0 { (p.vx << 16) / speed } else { 0i64 }
+    let uy = if speed > 0 { (p.vy << 16) / speed } else { FP }
+    let kept = (speed * st.p3.to_i64()) / 100
+    let min_speed = 200 * FP
+    let tspeed = if kept < min_speed { min_speed } else { kept }
+    q.vx = (ux * tspeed) >> 16
+    q.vy = (uy * tspeed) >> 16
+    q.tunnel_left = st.p2.to_i16()
+    q.x = tx.to_i64() * FP + FP / 2
+    q.y = ty.to_i64() * FP + FP / 2
+    let removed = g.terrain.carve_circle(tx, ty, st.p1)
+    g.crater_px += removed
+    g.projectiles[idx] = q
+    g.trails[idx].push(q.x, q.y)
+    if q.tunnel_left <= 0 {
+        g.finish_projectile(idx, q, q.x, q.y)
+    }
+}
+
+/// Advances a Mole tunnel one step along its fixed direction, carving dirt.
+priv fn Game.step_tunnel(mut g: Game, idx: u64, p: dustfall.proj.Projectile, st: dustfall.weapons.Stats) {
+    let q = p
+    let speed = isqrt_i64(q.vx * q.vx + q.vy * q.vy)
+    if speed <= 0 {
+        g.finish_projectile(idx, q, q.x, q.y)
+        return
+    }
+    let ux = (q.vx << 16) / speed
+    let uy = (q.vy << 16) / speed
+    let step_px = ((speed / DT) >> 16).to_i32()
+    if step_px < 1 { step_px = 1 }
+    if step_px > 6 { step_px = 6 }
+    let nx = q.x + ux * step_px.to_i64()
+    let ny = q.y + uy * step_px.to_i64()
+    let nx_i = (nx >> 16).to_i32()
+    let ny_i = (ny >> 16).to_i32()
+    if nx_i < 0 || nx_i >= W || ny_i < 0 || ny_i >= H {
+        g.finish_projectile(idx, q, q.x, q.y)
+        return
+    }
+    q.x = nx
+    q.y = ny
+    q.tunnel_left -= step_px.to_i16()
+    let removed = g.terrain.carve_circle(nx_i, ny_i, st.p1)
+    g.crater_px += removed
+    g.trails[idx].push(q.x, q.y)
+    g.projectiles[idx] = q
+    if q.tunnel_left <= 0 {
+        g.finish_projectile(idx, q, q.x, q.y)
+    }
 }
 
 /// At the top of the arc, splitter weapons release their sub-projectiles (fan or scatter)
@@ -936,10 +1092,150 @@ priv fn Game.step_roll(mut g: Game, idx: u64, p: dustfall.proj.Projectile, st: d
     g.trails[idx].push(q.x, q.y)
 }
 
-/// Resolves a weapon impact. Batch A behaviours are all blasts; later batches add
-/// their handlers here (still driven only by the behaviour tag and weapon data).
+/// Resolves a weapon impact. Blasts (including a Mole's final burst) use the shared
+/// blast; terrain weapons dispatch on their op code (`st.p1`).
 pub fn Game.resolve_impact(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
-    g.do_blast(weapon, owner, x, y)
+    let st = dustfall.weapons.stats(weapon)
+    if st.behaviour == dustfall.weapons.BEH_TERRAIN {
+        g.terrain_op(weapon, owner, x, y)
+    } else {
+        g.do_blast(weapon, owner, x, y)
+    }
+}
+
+/// True when `(x, y)` lies inside a tank's body rectangle (dirt is never placed there).
+priv fn in_tank_body(t: dustfall.tank.Tank, x: i32, y: i32) -> bool {
+    x >= t.x - dustfall.tank.HALF_WIDTH && x <= t.x + dustfall.tank.HALF_WIDTH
+        && y >= t.y - dustfall.tank.HEIGHT && y <= t.y
+}
+
+/// Adds one solid dirt cell unless it is outside the field, already solid, or
+/// inside a tank's body. Returns true when a new cell was added.
+priv fn Game.add_dirt_cell(mut g: Game, x: i32, y: i32) -> bool {
+    if x < 0 || x >= W || y < 0 || y >= H { return false }
+    let idx = (y * W + x).to_u64()
+    if g.terrain.mask[idx] != 0 { return false }
+    if in_tank_body(g.tanks[0], x, y) || in_tank_body(g.tanks[1], x, y) { return false }
+    g.terrain.mask[idx] = 1u8
+    true
+}
+
+/// Drops a parabolic mound of dirt centred at `cx` on the local surface.
+/// Tank body cells are skipped, so a tank at the impact point ends up buried in
+/// a pocket under the mound (never overwritten and never moved by the dirt).
+priv fn Game.add_mound(mut g: Game, cx: i32, cy: i32, width: i32, height: i32) -> u32 {
+    let half = max_i32(1, width / 2)
+    let half2 = half.to_i64() * half.to_i64()
+    let added: u32 = 0
+    let x0 = clamp_i32(cx - half, 0, W - 1)
+    let x1 = clamp_i32(cx + half, 0, W - 1)
+    let x = x0
+    while x <= x1 {
+        let dx = (x - cx).to_i64()
+        let h = (height.to_i64() * (half2 - dx * dx)) / half2
+        if h > 0 {
+            let base = g.terrain.surface_y(x)
+            if base < H {
+                let top = clamp_i32(base - h.to_i32(), 0, H - 1)
+                let y = top
+                while y < base {
+                    if g.add_dirt_cell(x, y) { added += 1 }
+                    y += 1
+                }
+            }
+        }
+        x += 1
+    }
+    let _ = cy
+    added
+}
+
+/// Raises a narrow pillar of dirt from `cy` up by `height` px, centred at `cx`.
+/// Tank body cells are skipped; everything is clipped to the field.
+priv fn Game.add_pillar(mut g: Game, cx: i32, cy: i32, width: i32, height: i32) -> u32 {
+    let half = max_i32(1, width / 2)
+    let top = cy - height
+    let added: u32 = 0
+    let x0 = clamp_i32(cx - half, 0, W - 1)
+    let x1 = clamp_i32(cx + half, 0, W - 1)
+    let x = x0
+    while x <= x1 {
+        let ground = g.terrain.surface_y(x)
+        let bottom = if ground < H && ground > cy { ground } else { cy }
+        let y0 = max_i32(top, 0)
+        let y1 = min_i32(bottom - 1, H - 1)
+        let y = y0
+        while y <= y1 {
+            if g.add_dirt_cell(x, y) { added += 1 }
+            y += 1
+        }
+        x += 1
+    }
+    added
+}
+
+/// Shared terrain-weapon impact (Scoop bowl / Mudslinger mound / Spire pillar):
+/// flash, sparks, light scoring under the weapon cap, and unsupported-dirt check.
+pub fn Game.terrain_op(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
+    let _ = owner
+    let st = dustfall.weapons.stats(weapon)
+    let cx = clamp_i32(x, 0, W - 1)
+    let cy = clamp_i32(y, 0, H - 1)
+    let op = st.p1
+    let removed: u32 = 0
+    if op == 0 {
+        let rx = st.p2 / 2
+        let ry = st.p3
+        let n = g.terrain.carve_bowl(cx, cy, rx, ry)
+        g.crater_px = n
+    } else if op == 1 {
+        let _ = g.add_mound(cx, cy, st.p2, st.p3)
+        g.crater_px = 0
+    } else if op == 2 {
+        let _ = g.add_pillar(cx, cy, st.p2, st.p3)
+        g.crater_px = 0
+    }
+    let _ = removed
+    g.impact_x = cx
+    g.impact_y = cy
+    g.last_blast = true
+    g.turn_had_blast = true
+    dustfall.fx.burst(mut g.rng, mut g.particles, cx, cy, st.color, st.sparks.to_u32())
+    g.push_flash(cx, cy, st.radius.to_i32(), st.color)
+    g.emit3(EVENT_EXPLODED, cx.to_u32(), cy.to_u32(), weapon.to_u32())
+    g.award_blast(weapon, cx, cy)
+    if op == 0 {
+        // Scoop removes support under nearby dirt and tanks.
+        let r = max_i32(st.p2 / 2, st.p3)
+        let n = dustfall.settle.detach_unsupported(mut g.terrain, mut g.work, mut g.dirt, cx, cy, r)
+        if n > 0 {
+            g.dirt_fell += n
+            g.emit3(EVENT_DIRT, n, 0u32, 0u32)
+        }
+    } else if op == 2 && pillar_hits_tank(g, cx, st.p2 / 2, cy - st.p3, cy) {
+        // Spire dirt that was blocked by a tank body is unsupported: it falls onto
+        // the tank's roof (never into it).
+        let r = max_i32(st.p2, st.p3)
+        let n = dustfall.settle.detach_unsupported(mut g.terrain, mut g.work, mut g.dirt, cx, cy, r)
+        if n > 0 {
+            g.dirt_fell += n
+            g.emit3(EVENT_DIRT, n, 0u32, 0u32)
+        }
+    }
+}
+
+/// True when a pillar rect `cx ± half`, rows `top..bottom` overlaps a tank's footprint.
+priv fn pillar_hits_tank(g: Game, cx: i32, half: i32, top: i32, bottom: i32) -> bool {
+    let k = 0u64
+    while k < 2 {
+        let t = g.tanks[k]
+        let overlaps_x = cx + half + dustfall.tank.HALF_WIDTH >= t.x - dustfall.tank.HALF_WIDTH
+            && cx - half - dustfall.tank.HALF_WIDTH <= t.x + dustfall.tank.HALF_WIDTH
+        let overlaps_y = top <= t.y && bottom >= t.y - dustfall.tank.HEIGHT
+        if overlaps_x && overlaps_y { return true }
+        k += 1
+    }
+    false
 }
 
 /// The shared blast: crater, flash, sparks, score (capped per weapon per turn),
@@ -991,6 +1287,18 @@ priv fn Game.award(mut g: Game, recipient: u8, pts: u32, victim: u8, weapon: u8)
     g.emit3(EVENT_TANK_HIT, victim.to_u32(), award, recipient.to_u32())
 }
 
+/// Test/debug helper: resolves `weapon`'s impact at (x, y) and starts the settle phase.
+pub fn Game.test_impact(mut g: Game, weapon: u8, x: i32, y: i32) {
+    g.turn_had_blast = true
+    g.resolve_impact(weapon, g.turn, x, y)
+    if g.phase == .Aiming {
+        g.phase = .Settling
+        g.blast_steps = 0
+        g.blast_target = dustfall.field.BLAST_STEPS
+        g.settle_stage = 0
+    }
+}
+
 /// Test/debug helper: a plain Thumper blast at (x, y) that also starts the settle phase.
 pub fn Game.explode(mut g: Game, x: i32, y: i32) {
     g.do_blast(dustfall.weapons.W_THUMPER, g.turn, x, y)
@@ -1007,7 +1315,7 @@ priv fn Game.step_settling(mut g: Game) {
     if g.settle_stage == 0 {
         // Stage 0: unsupported dirt falls while the settle timer runs.
         if g.dirt.len() > 0 {
-            let _ = dustfall.settle.step_dirt(mut g.dirt, mut g.terrain)
+            let _ = dustfall.settle.step_dirt_tanks(mut g.dirt, mut g.terrain, g.tanks)
         }
         if g.dirt.len() == 0 && g.blast_steps >= g.blast_target {
             g.settle_stage = 1
@@ -1022,7 +1330,7 @@ priv fn Game.step_settling(mut g: Game) {
                 g.tank_fall_vy[i] += dustfall.field.TANK_DROP_GRAVITY_STEP
                 g.tank_fall_y[i] += g.tank_fall_vy[i] / DT
                 let py = (g.tank_fall_y[i] >> 16).to_i32()
-                let target = min_i32(g.terrain.surface_y(g.tanks[i].x), H - 1)
+                let target = support_y(g.terrain, g.tanks[i].x, g.tanks[i].y)
                 if py >= target {
                     g.tanks[i].y = target
                     g.tank_falling[i] = false
@@ -1039,17 +1347,45 @@ priv fn Game.step_settling(mut g: Game) {
     }
 }
 
+/// Ground row supporting a tank whose base is at `from_y`: the tank stays if its
+/// base row is still solid (even if a mound has buried it from above); otherwise
+/// it drops to the first solid cell below (or the bottom edge of the field).
+priv fn support_y(terrain: dustfall.terrain.Terrain, x: i32, from_y: i32) -> i32 {
+    let y = clamp_i32(from_y, 0, H - 1)
+    if terrain.solid(x, y) { return y }
+    let yy = y + 1
+    while yy < H {
+        if terrain.solid(x, yy) { return yy }
+        yy += 1
+    }
+    H - 1
+}
+
+/// True when the tank body rectangle (rows above the ground row `ty`) contains no
+/// solid dirt. Used to stop a buried tank driving through dirt.
+priv fn body_clear(terrain: dustfall.terrain.Terrain, tx: i32, ty: i32) -> bool {
+    let x0 = max_i32(0, tx - dustfall.tank.HALF_WIDTH)
+    let x1 = min_i32(W - 1, tx + dustfall.tank.HALF_WIDTH)
+    let y0 = max_i32(0, ty - dustfall.tank.HEIGHT)
+    let y1 = ty - 1
+    let y = y0
+    while y <= y1 {
+        let x = x0
+        while x <= x1 {
+            if terrain.solid(x, y) { return false }
+            x += 1
+        }
+        y += 1
+    }
+    true
+}
+
 priv fn Game.start_tank_drop(mut g: Game) {
     let i: u64 = 0
     while i < 2 {
         let t = g.tanks[i]
-        // When the ground under a tank is gone, it comes to rest on the bottom edge of the field.
-        let target = min_i32(g.terrain.surface_y(t.x), H - 1)
-        if target < t.y {
-            // Dirt landed around the tank (or a blast buried it): lift it onto the surface.
-            g.tanks[i].y = target
-            g.tank_falling[i] = false
-        } else if target > t.y {
+        let target = support_y(g.terrain, t.x, t.y)
+        if target > t.y {
             g.tank_falling[i] = true
             g.tank_fall_y[i] = t.y.to_i64() * FP
             g.tank_fall_vy[i] = 0

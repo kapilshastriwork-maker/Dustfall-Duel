@@ -72,7 +72,7 @@ test "weapons: data table has 20 valid, distinct weapons" {
         assert dustfall.weapons.name(id.to_u8()).len() > 0
         assert dustfall.weapons.description(id.to_u8()).len() > 10
         assert st.points > 0 && st.cap >= st.points
-        assert st.radius > 0 && st.score_radius >= st.radius
+        assert st.radius > 0 && st.score_radius > 0
         assert st.sparks > 0
         assert st.color == id.to_u8() && st.sound == id.to_u8()
         assert st.behaviour <= dustfall.weapons.BEH_METEOR
@@ -505,14 +505,15 @@ test "weapons: Tumbler rolls downhill after first contact, then bursts, cap 85" 
 test "weapons: buried, moved and edge tanks do not break turns" {
     let g = dustfall.sim.Game.new(7)
     assert g.load_scenario(0)
-    // Bury player 1's tank under 50 px of fresh dirt.
-    g.terrain.fill_rect(170, 400, 230, 449, true)
-    assert g.terrain.surface_y(200) == 400
-    g.explode(700, 450)
+    // Bury player 1's tank with a Mudslinger mound: the tank keeps its position and
+    // is never overwritten, while a roof of dirt sits above it.
+    g.test_impact(dustfall.weapons.W_MUDSLINGER, 200, 450)
     let _ = run_until_turn_end(mut g)
     assert g.phase == .Aiming && g.turn == 1
-    // The buried tank is lifted onto the new surface after settling.
-    assert g.tanks[0].y == g.terrain.surface_y(g.tanks[0].x)
+    assert g.tanks[0].x == 200 && g.tanks[0].y == 450
+    assert !g.terrain.solid(200, 440) && !g.terrain.solid(200, 421)
+    assert g.terrain.solid(200, 410) && g.terrain.solid(200, 402) && !g.terrain.solid(200, 401)
+    assert g.terrain.surface_y(200) == 402
     // Tanks at the field edges can fire and settle normally.
     g.phase = .Aiming
     g.turn = 0

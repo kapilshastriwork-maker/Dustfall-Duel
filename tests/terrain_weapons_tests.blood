@@ -1,0 +1,399 @@
+namespace dustfall.tests.terrain_weapons
+
+priv fn run_until_turn_end(mut g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    while g.phase != dustfall.sim.Phase.Aiming && g.phase != dustfall.sim.Phase.Results && n < 8000 {
+        g.step()
+        n += 1
+    }
+    n
+}
+
+priv fn run_until_settling(mut g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    while g.phase == dustfall.sim.Phase.InFlight && n < 8000 {
+        g.step()
+        n += 1
+    }
+    n
+}
+
+priv fn pop_all(mut g: dustfall.sim.Game) -> Vec<u64> {
+    let out: Vec<u64> = []
+    while true {
+        let e = g.pop_event()
+        if e == 0 { break }
+        out.push(e)
+    }
+    out
+}
+
+priv fn count_code(events: Vec<u64>, code: u32) -> u32 {
+    let n: u32 = 0
+    for e in events {
+        if dustfall.sim.event_code(e) == code { n += 1 }
+    }
+    n
+}
+
+priv fn find_event(events: Vec<u64>, code: u32) -> u64 {
+    for e in events {
+        if dustfall.sim.event_code(e) == code { return e }
+    }
+    0u64
+}
+
+/// True when every empty-cell row of the tank body (rows above the ground row) is empty.
+priv fn body_empty(terrain: dustfall.terrain.Terrain, t: dustfall.tank.Tank) -> bool {
+    let x = t.x - dustfall.tank.HALF_WIDTH
+    while x <= t.x + dustfall.tank.HALF_WIDTH {
+        let y = t.y - dustfall.tank.HEIGHT
+        while y < t.y {
+            if terrain.solid(x, y) { return false }
+            y += 1
+        }
+        x += 1
+    }
+    true
+}
+
+test "terrain weapons: Batch B data is named, tactical and implemented" {
+    let mole = dustfall.weapons.stats(dustfall.weapons.W_MOLE)
+    let scoop = dustfall.weapons.stats(dustfall.weapons.W_SCOOP)
+    let mud = dustfall.weapons.stats(dustfall.weapons.W_MUDSLINGER)
+    let spire = dustfall.weapons.stats(dustfall.weapons.W_SPIRE)
+    assert mole.behaviour == dustfall.weapons.BEH_TUNNEL
+    assert scoop.behaviour == dustfall.weapons.BEH_TERRAIN && scoop.p1 == 0
+    assert mud.behaviour == dustfall.weapons.BEH_TERRAIN && mud.p1 == 1
+    assert spire.behaviour == dustfall.weapons.BEH_TERRAIN && spire.p1 == 2
+    assert !dustfall.weapons.is_placeholder(dustfall.weapons.W_MOLE)
+    assert !dustfall.weapons.is_placeholder(dustfall.weapons.W_SCOOP)
+    assert !dustfall.weapons.is_placeholder(dustfall.weapons.W_MUDSLINGER)
+    assert !dustfall.weapons.is_placeholder(dustfall.weapons.W_SPIRE)
+    assert dustfall.weapons.is_placeholder(dustfall.weapons.W_CINDER_FLOW)
+    assert dustfall.weapons.is_placeholder(dustfall.weapons.W_METEOR_CALL)
+    // Terrain tools are tactical: direct damage stays below the main damage weapons.
+    assert mole.points == dustfall.weapons.MOLE_POINTS && mole.points == 60
+    assert scoop.points == dustfall.weapons.SCOOP_POINTS && scoop.points == 10
+    assert mud.points == dustfall.weapons.MUDSLINGER_POINTS && mud.points == 20
+    assert spire.points == dustfall.weapons.SPIRE_POINTS && spire.points == 20
+    assert mole.cap == 60 && scoop.cap == 10 && mud.cap == 20 && spire.cap == 20
+    assert scoop.radius == 58 && scoop.score_radius == 30
+    assert mud.radius == 46 && mud.score_radius == 36
+    assert spire.radius == 28 && spire.score_radius == 32
+    assert mole.p1 == 13 && mole.p2 == 240 && mole.p3 == 70
+    assert scoop.p2 == 116 && scoop.p3 == 44
+    assert mud.p2 == 110 && mud.p3 == 48
+    assert spire.p2 == 30 && spire.p3 == 96
+    assert dustfall.weapons.name(8) == "Mole" && dustfall.weapons.name(9) == "Scoop"
+    assert dustfall.weapons.name(10) == "Mudslinger" && dustfall.weapons.name(11) == "Spire"
+}
+
+test "terrain weapons: Mole tunnels through dirt then blasts" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_MOLE, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let ev = g.pop_event()
+    assert dustfall.sim.event_code(ev) == dustfall.sim.EVENT_FIRED
+    assert dustfall.sim.event_c(ev) == (60 | (8 << 8))
+    let steps = run_until_turn_end(mut g)
+    assert steps == 270
+    // It entered the ground near the plain impact point and tunnelled down-right
+    // to the bottom edge, where it burst.
+    assert g.impact_x == 760 && g.impact_y == 599 && g.crater_px == 162
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    assert g.terrain.hash() == 0x0291718F14CF7CC2
+    // The tube is carved along the path (first contact was around x=634, y=450).
+    assert !g.terrain.solid(640, 465) && !g.terrain.solid(670, 480)
+    assert g.terrain.solid(640, 500) && g.terrain.solid(600, 450)
+}
+
+test "terrain weapons: Mole tunnel under a pillar makes the pillar top fall" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_MOLE, 100, 800, 0, 100, 0, 450)
+    // A 21 px wide, 100 px tall dirt pillar stands on the flat ground at x 300..320.
+    g.terrain.fill_rect(300, 350, 320, 449, true)
+    assert g.terrain.solid(310, 360) && g.terrain.solid(310, 400)
+    assert g.fire()
+    let _ = run_until_settling(mut g)
+    let events = pop_all(mut g)
+    let dirt = find_event(events, dustfall.sim.EVENT_DIRT)
+    assert dirt != 0 && dustfall.sim.event_a(dirt) > 100
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 0 && g.shots_fired == 1
+    // The tunnel cut the pillar; its top section detached and fell lower.
+    assert !g.terrain.solid(310, 360)
+    let top = g.terrain.surface_y(310)
+    assert top > 370 && top < 430
+    assert g.terrain.solid(310, 400) && g.terrain.solid(310, 450)
+}
+
+test "terrain weapons: Scoop carves a wide shallow bowl" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_SCOOP, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 634 && g.impact_y == 450 && g.crater_px == 4061
+    assert g.terrain.hash() == 0xF5EE9BF6D5A617E0
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    // Bowl: 116 px wide and 44 px deep at the centre, shallower than a 58 px circle.
+    assert !g.terrain.solid(634, 450 + 43) && g.terrain.solid(634, 450 + 45)
+    assert !g.terrain.solid(634 - 57, 450) && !g.terrain.solid(634 + 57, 450)
+    assert g.terrain.solid(634 - 59, 450) && g.terrain.solid(634 + 59, 450)
+    assert g.terrain.solid(634 + 40, 450 + 40)
+}
+
+test "terrain weapons: Scoop removes dirt under a tank, and the tank falls" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_SCOOP, 200, 700, 45, 60, 0, 520)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(0, 520, 959, 599, true)
+    g.terrain.fill_rect(674, 400, 726, 519, true)
+    g.tanks[1] = dustfall.tank.Tank { x: 700, y: 400, aim: 135, power: 70, color: 1 }
+    g.test_impact(dustfall.weapons.W_SCOOP, 700, 400)
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming
+    // The bowl cut the top off the pedestal and the tank dropped onto what is left.
+    assert g.crater_px > 2000
+    assert g.tanks[1].x == 700 && g.tanks[1].y == g.terrain.surface_y(700)
+    assert g.tanks[1].y > 420 && g.tanks[1].y < 599
+}
+
+test "terrain weapons: Scoop removes dirt under a pillar, and it falls" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_SCOOP, 200, 800, 45, 60, 0, 520)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(0, 520, 959, 599, true)
+    g.terrain.fill_rect(316, 380, 320, 519, true)
+    g.terrain.fill_rect(300, 360, 340, 379, true)
+    g.test_impact(dustfall.weapons.W_SCOOP, 318, 520)
+    let _ = run_until_settling(mut g)
+    let ev = pop_all(mut g)
+    let dirt = find_event(ev, dustfall.sim.EVENT_DIRT)
+    assert dirt != 0 && dustfall.sim.event_a(dirt) > 1000
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming
+    assert !g.terrain.solid(318, 360)
+    assert g.terrain.surface_y(318) > 430 && g.terrain.surface_y(318) < 520
+    assert g.terrain.solid(318, 460)
+}
+
+test "terrain weapons: Mudslinger drops a parabolic mound" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_MUDSLINGER, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 634 && g.impact_y == 450 && g.crater_px == 0
+    assert g.terrain.hash() == 0x49F8A0A30912AC69
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    // 48 px tall at the centre (row 402), tapering to nothing at ±55 px.
+    assert g.terrain.solid(634, 402) && !g.terrain.solid(634, 401)
+    assert g.terrain.solid(634 + 40, 428) && !g.terrain.solid(634 + 40, 427)
+    assert g.terrain.solid(634 + 54, 449) && !g.terrain.solid(634 + 55, 449)
+}
+
+test "terrain weapons: Mudslinger mound buries a tank without overwriting it" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_MUDSLINGER, 200, 700, 45, 60, 0, 450)
+    g.test_impact(dustfall.weapons.W_MUDSLINGER, 700, 450)
+    let _ = run_until_turn_end(mut g)
+    assert g.tanks[1].x == 700 && g.tanks[1].y == 450
+    assert body_empty(g.terrain, g.tanks[1])
+    assert !g.terrain.solid(700, 430) && g.terrain.solid(700, 410)
+    assert g.terrain.solid(700, 402) && !g.terrain.solid(674, 440)
+    assert g.scores[0] == 20 && g.scores[1] == 0
+}
+
+test "terrain weapons: Spire raises a narrow grounded pillar" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_SPIRE, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 634 && g.impact_y == 450 && g.crater_px == 0
+    assert g.terrain.hash() == 0x9CAE491AF9455DA5
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    // Narrow pillar: 30 px wide (x 619..649), 96 px tall (top row 354), grounded.
+    assert g.terrain.solid(634, 354) && !g.terrain.solid(634, 353)
+    assert g.terrain.solid(619, 400) && g.terrain.solid(649, 400)
+    assert !g.terrain.solid(618, 400) && !g.terrain.solid(650, 400)
+    assert g.terrain.solid(634, 449)
+}
+
+test "terrain weapons: Spire pillar blocks shots" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 0, 100, 0, 450)
+    g.test_impact(dustfall.weapons.W_SPIRE, 400, 450)
+    let _ = run_until_turn_end(mut g)
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    // A flat Thumper shot at 0 deg / power 100 hits the pillar side at (385, 441).
+    assert g.impact_x == 385 && g.impact_y == 441
+    assert g.scores[0] == 0 && g.scores[1] == 0
+}
+
+test "terrain weapons: Spire at a tank never overwrites or moves it" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_SPIRE, 200, 700, 45, 60, 0, 450)
+    g.test_impact(dustfall.weapons.W_SPIRE, 700, 450)
+    let _ = run_until_settling(mut g)
+    let ev = pop_all(mut g)
+    let dirt = find_event(ev, dustfall.sim.EVENT_DIRT)
+    assert dirt != 0 && dustfall.sim.event_a(dirt) > 1000
+    let _ = run_until_turn_end(mut g)
+    assert g.tanks[1].x == 700 && g.tanks[1].y == 450
+    assert body_empty(g.terrain, g.tanks[1])
+    // The unsupported pillar dirt fell onto the tank's roof.
+    assert g.terrain.solid(700, 420) && g.terrain.solid(700, 400)
+    assert !g.terrain.solid(700, 430) && !g.terrain.solid(700, 449)
+}
+
+test "terrain weapons: falling dirt lands on a tank, never inside it" {
+    let t = dustfall.terrain.Terrain.flat(450)
+    let tanks = [
+        dustfall.tank.Tank { x: 100, y: 450, aim: 45, power: 70, color: 0 },
+        dustfall.tank.Tank { x: 700, y: 450, aim: 135, power: 70, color: 1 },
+    ]
+    let cells: Vec<dustfall.settle.DirtCell> = []
+    cells.push(dustfall.settle.DirtCell { x: 700, y: 380 * 65536, vy: 0 })
+    let steps: u32 = 0
+    while cells.len() > 0 && steps < 400 {
+        let _ = dustfall.settle.step_dirt_tanks(mut cells, mut t, tanks)
+        steps += 1
+    }
+    assert cells.len() == 0 && steps < 400
+    assert t.solid(700, 420)
+    let y: i32 = 421
+    while y <= 449 {
+        assert !t.solid(700, y)
+        y += 1
+    }
+}
+
+test "terrain weapons: buried tank aims and fires; blocked barrel hurts owner; drive blocked until cleared" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    assert g.input(dustfall.sim.INPUT_TEST_BURY, true)
+    assert g.tanks[0].x == 200 && g.tanks[0].y == 450
+    assert body_empty(g.terrain, g.tanks[0])
+    assert g.terrain.solid(200, 410) && !g.terrain.solid(200, 430)
+    // A buried tank can still aim and change power.
+    assert g.input(dustfall.sim.INPUT_RIGHT, true)
+    for _ in 0..dustfall.field.AIM_HOLD_STEPS { g.step() }
+    assert g.tanks[0].aim == 46
+    assert g.input(dustfall.sim.INPUT_POWER_UP, true)
+    for _ in 0..dustfall.field.AIM_HOLD_STEPS { g.step() }
+    assert g.tanks[0].power == 61
+    // ...but it cannot drive through the dirt.
+    assert !g.try_move(1)
+    assert g.tanks[0].x == 200
+    // Firing is blocked at the barrel: the shot explodes near the tank and hurts its owner.
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 0
+    assert g.impact_x > 190 && g.impact_x < 235
+    assert g.impact_y < 450 && g.impact_y > 380
+    assert g.crater_px > 0
+    assert g.scores[1] > 0 && g.scores[0] == 0
+    let ev = pop_all(mut g)
+    assert count_code(ev, dustfall.sim.EVENT_TANK_HIT) == 1
+    // Once the dirt around the tank is cleared, the same step is legal again.
+    g.terrain.fill_rect(140, 380, 270, 455, false)
+    assert g.try_move(1)
+    for _ in 0..dustfall.field.MOVE_ANIM_STEPS { g.step() }
+    assert g.tanks[0].x == 224
+}
+
+test "terrain weapons: field edge effects stay in bounds (Spire, Mudslinger)" {
+    let g = dustfall.sim.Game.new(1)
+    // Spire at the left edge clips its pillar to x >= 0.
+    assert g.setup_range(dustfall.weapons.W_SPIRE, 200, 800, 45, 60, 0, 450)
+    g.test_impact(dustfall.weapons.W_SPIRE, 0, 450)
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 0 && g.terrain.solid(0, 400) && g.terrain.solid(15, 400)
+    assert g.terrain.solid(16, 400) == false && g.terrain.solid(0, 353) == false
+    // Mudslinger at the right edge clips its mound to x <= 959.
+    assert g.setup_range(dustfall.weapons.W_MUDSLINGER, 200, 800, 45, 60, 0, 450)
+    g.test_impact(dustfall.weapons.W_MUDSLINGER, 959, 450)
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 959 && g.terrain.solid(959, 410) && g.terrain.solid(945, 430)
+}
+
+test "terrain weapons: field edge effects stay in bounds (Scoop, Mole)" {
+    let g = dustfall.sim.Game.new(1)
+    // Scoop at the bottom-left corner clips its bowl to the field.
+    assert g.setup_range(dustfall.weapons.W_SCOOP, 200, 800, 45, 60, 0, 450)
+    g.terrain.fill_rect(0, 500, 959, 599, true)
+    g.test_impact(dustfall.weapons.W_SCOOP, 0, 599)
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 0 && g.impact_y == 599 && g.phase == .Aiming
+    assert !g.terrain.solid(0, 599) && g.terrain.solid(0, 540)
+    // Mole at the right edge stops inside the field and bursts in bounds.
+    assert g.setup_range(dustfall.weapons.W_MOLE, 930, 800, 0, 100, 0, 450)
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x >= 0 && g.impact_x < 960 && g.impact_y >= 0 && g.impact_y < 600
+    assert g.phase == .Aiming && g.turn == 0
+}
+
+test "terrain weapons: Batch B per-turn caps" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_MOLE, 200, 700, 45, 60, 0, 450)
+    // Mole 60, cap 60.
+    g.do_blast(dustfall.weapons.W_MOLE, 0, 700, 450)
+    assert g.scores[0] == 60
+    g.do_blast(dustfall.weapons.W_MOLE, 0, 700, 450)
+    assert g.scores[0] == 60
+    // Scoop 10, cap 10.
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_SCOOP, 0, 700, 450)
+    assert g.scores[0] == 10
+    g.do_blast(dustfall.weapons.W_SCOOP, 0, 700, 450)
+    assert g.scores[0] == 10
+    // Mudslinger 20, cap 20.
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_MUDSLINGER, 0, 700, 450)
+    assert g.scores[0] == 20
+    g.do_blast(dustfall.weapons.W_MUDSLINGER, 0, 700, 450)
+    assert g.scores[0] == 20
+    // Spire 20, cap 20.
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_SPIRE, 0, 700, 450)
+    assert g.scores[0] == 20
+    g.do_blast(dustfall.weapons.W_SPIRE, 0, 700, 450)
+    assert g.scores[0] == 20
+    // Self-hits score for the opponent under the same cap.
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_MUDSLINGER, 0, 200, 450)
+    assert g.scores[1] == 20 && g.scores[0] == 0
+}
+
+test "terrain weapons: practice range pillar and bury tools work only in practice" {
+    let g = dustfall.sim.Game.new(1)
+    // Match mode ignores the test tools.
+    assert g.load_scenario(0)
+    assert !g.input(dustfall.sim.INPUT_TEST_PILLAR, true)
+    assert !g.input(dustfall.sim.INPUT_TEST_BURY, true)
+    // Practice: Pillar raises a dirt pillar between the tanks.
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    assert g.input(dustfall.sim.INPUT_TEST_PILLAR, true)
+    assert g.terrain.solid(500, 440) && g.terrain.solid(500, 360)
+    assert g.terrain.solid(500, 353) == false && !g.terrain.solid(484, 400)
+    assert g.tanks[0].x == 200 && g.tanks[1].x == 800
+    // Bury drops a mound over the shooter (never into its body).
+    assert g.input(dustfall.sim.INPUT_TEST_BURY, true)
+    assert g.tanks[0].x == 200 && g.tanks[0].y == 450
+    assert body_empty(g.terrain, g.tanks[0])
+    assert g.terrain.solid(200, 402) && g.terrain.solid(200, 410)
+    // Reset map clears both test props (fresh map, tank back on its new pad).
+    let h0 = g.terrain.hash()
+    assert g.input(dustfall.sim.INPUT_RESET_MAP, true)
+    assert g.terrain.hash() != h0
+    assert g.mode == .Practice && g.phase == .Aiming && g.current_weapon() == dustfall.weapons.W_THUMPER
+    assert g.tanks[0].x != 200
+    assert g.tanks[0].y == g.terrain.surface_y(g.tanks[0].x)
+    assert body_empty(g.terrain, g.tanks[0])
+}

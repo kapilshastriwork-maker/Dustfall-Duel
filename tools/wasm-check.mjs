@@ -92,7 +92,7 @@ const explodedCodes = ev => ev.filter(x => x.code === 2).map(x => x.c);
 
 // 1. Module shape.
 check('wasm module has zero imports', imports.length === 0, imports.map(i => i.module + '.' + i.name).join(', '));
-const required = ['df_new', 'df_free', 'df_input', 'df_step', 'df_pop_event', 'df_hud', 'df_weapons', 'df_tank', 'df_weapon_name', 'df_weapon_desc', 'df_weapon_stats', 'df_set_mode', 'df_render', 'df_terrain_hash', 'df_debug', 'df_debug_solid', 'df_test_scenario', 'df_test_setup', 'df_test_tank', 'df_test_fill', 'blood_alloc', 'blood_free'];
+const required = ['df_new', 'df_free', 'df_input', 'df_step', 'df_pop_event', 'df_hud', 'df_weapons', 'df_tank', 'df_weapon_name', 'df_weapon_desc', 'df_weapon_stats', 'df_set_mode', 'df_render', 'df_terrain_hash', 'df_debug', 'df_debug_solid', 'df_test_scenario', 'df_test_setup', 'df_test_tank', 'df_test_fill', 'df_test_impact', 'blood_alloc', 'blood_free'];
 const missing = required.filter(n => typeof e[n] !== 'function');
 check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? 'missing ' + missing.join(',') : `${required.length} exports, ${bytes.length} bytes`);
 
@@ -103,6 +103,12 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   check('weapon names and descriptions come from Blood data', n0 === 'Thumper' && n19 === 'Meteor Call' && d0 === 'Reliable single blast. A good all-round shell.', `${n0} / ${n19}`);
   check('weapon stats pack correctly (Thumper, Trident, Skipjack, Tumbler)', s0.points === 100 && s0.cap === 100 && s0.radius === 34 && s0.score === 60 && s0.color === 0 && s0.sparks === 64 && s0.beh === 0
     && s3.points === 60 && s3.cap === 120 && s3.beh === 1 && s6.beh === 3 && s6.points === 80 && s7.beh === 4 && s7.points === 85, JSON.stringify(s0));
+  const s8 = statsOf(8), s9 = statsOf(9), s10 = statsOf(10), s11 = statsOf(11);
+  check('Batch B weapon stats: Mole tunnel + Scoop/Mudslinger/Spire terrain ops and tactical caps', s8.beh === 5 && s8.points === 60 && s8.cap === 60 && s8.radius === 20 && s8.score === 44
+    && s9.beh === 6 && s9.points === 10 && s9.cap === 10 && s9.radius === 58 && s9.score === 30
+    && s10.beh === 6 && s10.points === 20 && s10.cap === 20 && s10.radius === 46 && s10.score === 36
+    && s11.beh === 6 && s11.points === 20 && s11.cap === 20 && s11.radius === 28 && s11.score === 32,
+    JSON.stringify({ s8, s9, s10, s11 }));
 }
 
 // 3. Seeded match start: same seed -> same terrain, wind and dealt weapons.
@@ -253,6 +259,116 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   check('Lantern Rain fingerprint: 6 flares, 6 blasts, (634,472), hash 0x8B6734A76B0D1705', la.steps === 338 && la.maxProj === 6 && la.dbg.x === 634 && la.dbg.y === 472 && la.dbg.crater === 708 && la.hash === 0x8B6734A76B0D1705n && explodedCodes(la.ev).length === 6 && explodedCodes(la.ev).every(c => c === 5), `steps ${la.steps}, hash ${hex(la.hash)}`);
   const sk = weaponShot(6, 70);
   check('Skipjack fingerprint: bounces then bursts at (830,450), scores [74,0], hash 0x2470BB45B2CF3E40', sk.steps === 333 && sk.dbg.x === 830 && sk.dbg.y === 450 && sk.dbg.crater === 1441 && JSON.stringify(sk.hud.scores) === '[74,0]' && sk.hash === 0x2470BB45B2CF3E40n && JSON.stringify(explodedCodes(sk.ev)) === '[6]', `steps ${sk.steps}, impact ${sk.dbg.x}, hash ${hex(sk.hash)}`);
+}
+
+// 9b. Batch B terrain weapons: canonical shots must match the VM fingerprints.
+{
+  const mo = weaponShot(8, 60);
+  check('Mole fingerprint: tunnels to (760,599), hash 0x0291718F14CF7CC2', mo.steps === 270 && mo.maxProj === 1 && mo.dbg.x === 760 && mo.dbg.y === 599 && mo.dbg.crater === 162 && JSON.stringify(mo.hud.scores) === '[0,0]' && mo.hash === 0x0291718F14CF7CC2n && JSON.stringify(explodedCodes(mo.ev)) === '[8]', `steps ${mo.steps}, impact (${mo.dbg.x},${mo.dbg.y}), hash ${hex(mo.hash)}`);
+  const sc = weaponShot(9, 60);
+  check('Scoop fingerprint: bowl at (634,450), 4061 px, hash 0xF5EE9BF6D5A617E0', sc.steps === 204 && sc.dbg.x === 634 && sc.dbg.y === 450 && sc.dbg.crater === 4061 && sc.hash === 0xF5EE9BF6D5A617E0n && JSON.stringify(explodedCodes(sc.ev)) === '[9]', `crater ${sc.dbg.crater}, hash ${hex(sc.hash)}`);
+  const mu = weaponShot(10, 60);
+  check('Mudslinger fingerprint: mound at (634,450), hash 0x49F8A0A30912AC69', mu.steps === 204 && mu.dbg.x === 634 && mu.dbg.y === 450 && mu.dbg.crater === 0 && mu.hash === 0x49F8A0A30912AC69n && JSON.stringify(explodedCodes(mu.ev)) === '[10]', `steps ${mu.steps}, hash ${hex(mu.hash)}`);
+  const sp = weaponShot(11, 60);
+  check('Spire fingerprint: pillar at (634,450), hash 0x9CAE491AF9455DA5', sp.steps === 204 && sp.dbg.x === 634 && sp.dbg.y === 450 && sp.dbg.crater === 0 && sp.hash === 0x9CAE491AF9455DA5n && JSON.stringify(explodedCodes(sp.ev)) === '[11]', `steps ${sp.steps}, hash ${hex(sp.hash)}`);
+}
+
+// 9c. Batch B edge rules through the ABI (Wasm = VM).
+{
+  const h = e.df_new(1n);
+  // Mole tunnel under a pillar: its top detaches and falls.
+  e.df_test_setup(h, 8, 100, 800, 0, 100, 0);
+  e.df_test_fill(h, 300, 350, 320, 449, true);
+  e.df_input(h, 5, true);
+  stepUntilTurnEnd(h);
+  const evMole = drain(h);
+  const dirtMole = evMole.find(x => x.code === 6);
+  check('Mole tunnel under a pillar detaches and lowers the pillar top (Wasm)', dirtMole && dirtMole.a > 100 && !e.df_debug_solid(h, 310, 360) && surfaceY(h, 310) > 370 && surfaceY(h, 310) < 430, `dirt ${dirtMole && dirtMole.a}, top ${surfaceY(h, 310)}`);
+
+  // Scoop under a pillar: slab + pillar detach and fall.
+  e.df_test_setup(h, 9, 200, 800, 45, 60, 0);
+  e.df_test_fill(h, 0, 0, 959, 599, false);
+  e.df_test_fill(h, 0, 520, 959, 599, true);
+  e.df_test_fill(h, 316, 380, 320, 519, true);
+  e.df_test_fill(h, 300, 360, 340, 379, true);
+  e.df_test_impact(h, 9, 318, 520);
+  stepUntilTurnEnd(h);
+  const evScoop = drain(h);
+  const dirtScoop = evScoop.find(x => x.code === 6);
+  check('Scoop under a pillar detaches and drops it (Wasm)', dirtScoop && dirtScoop.a > 1000 && !e.df_debug_solid(h, 318, 360) && surfaceY(h, 318) > 430 && surfaceY(h, 318) < 520, `dirt ${dirtScoop && dirtScoop.a}, top ${surfaceY(h, 318)}`);
+
+  // Scoop under a tank: the tank falls onto what is left.
+  e.df_test_setup(h, 9, 200, 700, 45, 60, 0);
+  e.df_test_fill(h, 0, 0, 959, 599, false);
+  e.df_test_fill(h, 0, 520, 959, 599, true);
+  e.df_test_fill(h, 674, 400, 726, 519, true);
+  e.df_test_tank(h, 1, 700, 400, 135, 70);
+  e.df_test_impact(h, 9, 700, 400);
+  stepUntilTurnEnd(h);
+  const tDrop = tankOf(h, 1);
+  check('Scoop under a tank makes it fall to the new surface (Wasm)', tDrop.x === 700 && tDrop.y === surfaceY(h, 700) && tDrop.y > 420 && tDrop.y < 599, `tank (${tDrop.x},${tDrop.y})`);
+
+  // Mudslinger buries a tank without overwriting it, and the cap holds at 20.
+  e.df_test_setup(h, 10, 200, 700, 45, 60, 0);
+  e.df_test_impact(h, 10, 700, 450);
+  stepUntilTurnEnd(h);
+  const tBury = tankOf(h, 1);
+  let bodySolid = 0;
+  for (let x = 674; x <= 726; x++) for (let y = 421; y <= 449; y++) if (e.df_debug_solid(h, x, y)) bodySolid++;
+  const huBury = hudOf(h);
+  e.df_test_impact(h, 10, 700, 450);
+  stepUntilTurnEnd(h);
+  const huCap = hudOf(h);
+  check('Mudslinger buries the target in a pocket (body empty, roof solid), scores 20 and caps at 20 (Wasm)', tBury.x === 700 && tBury.y === 450 && bodySolid === 0 && e.df_debug_solid(h, 700, 410) && !e.df_debug_solid(h, 700, 430) && huBury.scores[0] === 20 && huCap.scores[0] === 20, `body solid ${bodySolid}, scores ${huBury.scores[0]} -> ${huCap.scores[0]}`);
+
+  // Spire at a tank never overwrites it; unsupported pillar dirt lands on the roof.
+  e.df_test_setup(h, 11, 200, 700, 45, 60, 0);
+  e.df_test_impact(h, 11, 700, 450);
+  stepUntilTurnEnd(h);
+  const tSpire = tankOf(h, 1);
+  let bodySolid2 = 0;
+  for (let x = 674; x <= 726; x++) for (let y = 421; y <= 449; y++) if (e.df_debug_solid(h, x, y)) bodySolid2++;
+  check('Spire at a tank keeps it in place with an empty body and dirt on its roof (Wasm)', tSpire.x === 700 && tSpire.y === 450 && bodySolid2 === 0 && e.df_debug_solid(h, 700, 420) && !e.df_debug_solid(h, 700, 430), `body solid ${bodySolid2}, roof ${e.df_debug_solid(h, 700, 420)}`);
+
+  // Spire blocks a flat Thumper shot at (385, 441).
+  e.df_test_setup(h, 0, 200, 800, 0, 100, 0);
+  e.df_test_impact(h, 11, 400, 450);
+  stepUntilTurnEnd(h);
+  e.df_input(h, 5, true);
+  stepUntilTurnEnd(h);
+  const dBlock = debugOf(h);
+  check('Spire pillar blocks a flat shot at the pillar side (385, 441) (Wasm)', dBlock.x === 385 && dBlock.y === 441 && hudOf(h).scores[0] === 0 && hudOf(h).scores[1] === 0, `impact (${dBlock.x},${dBlock.y})`);
+
+  // Practice tools: bury + blocked barrel hurts owner; cannot drive until cleared; Pillar tool.
+  e.df_test_setup(h, 0, 200, 800, 45, 60, 0);
+  const buryOk = !!e.df_input(h, 15, true);
+  const tB0 = tankOf(h, 0);
+  let bodySolid3 = 0;
+  for (let x = 174; x <= 226; x++) for (let y = 421; y <= 449; y++) if (e.df_debug_solid(h, x, y)) bodySolid3++;
+  const roofBefore = e.df_debug_solid(h, 200, 410);
+  const moveBlocked = !e.df_input(h, 7, true);
+  e.df_input(h, 5, true);
+  stepUntilTurnEnd(h);
+  const dFire = debugOf(h);
+  const huFire = hudOf(h);
+  e.df_test_fill(h, 140, 380, 270, 455, false);
+  const moveOk = !!e.df_input(h, 7, true);
+  advance(h, 12);
+  const tB1 = tankOf(h, 0);
+  const pillarOk = !!e.df_input(h, 14, true);
+  check('buried tank: bury tool keeps body empty, drive blocked, blocked barrel explodes near tank and scores for P2, drive works once cleared, Pillar tool raises a pillar', buryOk && tB0.x === 200 && tB0.y === 450 && bodySolid3 === 0 && roofBefore && moveBlocked && dFire.x > 190 && dFire.x < 235 && dFire.y < 450 && dFire.y > 380 && huFire.scores[1] > 0 && huFire.scores[0] === 0 && moveOk && tB1.x === 224 && pillarOk && e.df_debug_solid(h, 512, 440) && e.df_debug_solid(h, 512, 360) && !e.df_debug_solid(h, 496, 400), JSON.stringify({ buryOk, bodySolid3, moveBlocked, fire: [dFire.x, dFire.y], scores: huFire.scores, moveOk, x: tB1.x, pillarOk }));
+
+  // Edge effects stay in bounds.
+  e.df_test_setup(h, 11, 200, 800, 45, 60, 0);
+  e.df_test_impact(h, 11, 0, 450);
+  stepUntilTurnEnd(h);
+  const spireEdge = e.df_debug_solid(h, 0, 400) && e.df_debug_solid(h, 15, 400) && !e.df_debug_solid(h, 16, 400) && !e.df_debug_solid(h, 0, 353);
+  e.df_test_setup(h, 10, 200, 800, 45, 60, 0);
+  e.df_test_impact(h, 10, 959, 450);
+  stepUntilTurnEnd(h);
+  const mudEdge = e.df_debug_solid(h, 959, 410) && e.df_debug_solid(h, 945, 430);
+  check('field-edge Spire and Mudslinger effects stay in bounds (Wasm)', spireEdge && mudEdge);
+  e.df_free(h);
 }
 
 // 10. Tumbler on a slope: rolls downhill then bursts (Wasm = VM).

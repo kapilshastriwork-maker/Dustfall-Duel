@@ -129,7 +129,9 @@ async function main() {
       practice: document.getElementById('app').classList.contains('practice'),
       modeMatch: document.getElementById('mode-match').classList.contains('active'),
       modePractice: document.getElementById('mode-practice').classList.contains('active'),
-      toolsVisible: document.getElementById('target-left').getBoundingClientRect().width > 0,
+      toolsVisible: document.getElementById('target-left').getBoundingClientRect().width > 0
+        && document.getElementById('test-pillar').getBoundingClientRect().width > 0
+        && document.getElementById('test-bury').getBoundingClientRect().width > 0,
     })`);
     const waitFor = async (expr, timeoutMs = 8000, poll = 25) => {
       const t0 = Date.now();
@@ -175,6 +177,12 @@ async function main() {
       const launched = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
       const ended = await waitFor('window.dustfall.hud().phase === 0 || window.dustfall.hud().phase === 3', maxMs, 25);
       return launched && ended;
+    };
+    const solidAt = (x, y) => evaluate(`!!window.dustfall.exports().df_debug_solid(window.dustfall.handle(), ${x}, ${y})`);
+    const debugState = () => evaluate(`(() => { const d = window.dustfall.exports().df_debug(window.dustfall.handle()); return { x: Number((d >> 3n) & 1023n), y: Number((d >> 13n) & 1023n), crater: Number((d >> 23n) & 0xFFFFn) }; })()`);
+    const setupTest = async (weapon, aim, power) => {
+      await evaluate(`window.dustfall.exports().df_test_setup(window.dustfall.handle(), ${weapon}, 200, 800, ${aim}, ${power}, 0)`);
+      await sleep(120);
     };
 
     await send('Page.enable');
@@ -274,17 +282,14 @@ async function main() {
     const hashP2 = await terrainHash();
     check('practice: Reset map button rolls another map', hashP2 !== hashP1, `hash ${hashP1} -> ${hashP2}`);
     results.shotPractice = await shot('phase3-practice.png');
-    // Aim straight up at power 70 (calm wind) so every practice shot lands on the field.
-    await holdKeyUntil('ArrowRight', 'ArrowRight', 39, 'window.dustfall.hud().angle >= 90', 3000);
 
-    // Every Batch A weapon fires in practice, settles back to Aiming, and plays its own sound.
+    // Every Batch A weapon fires on the flat test range, settles back to Aiming, and plays its own sound.
     const batchA = [0, 1, 2, 3, 4, 5, 6, 7];
     let batchOk = true;
     const batchLog = [];
     let perfFx = null;
     for (const id of batchA) {
-      for (let i = 0; i < 21 && (await weapons()).weapon !== id; i++) await tap('e', 'KeyE', 69);
-      await sleep(60);
+      await setupTest(id, 45, 60);
       const dW = await dom();
       const wW = await weapons();
       const nameOk = wW.weapon === id && dW.weaponName === await weaponNameOf(id);
@@ -334,6 +339,81 @@ async function main() {
     const steepEnd = await waitFor('window.dustfall.hud().phase === 0', 8000, 25);
     check('the steep practice shot lands and returns to Aiming', steepEnd && (await hud()).phase === 0);
 
+    // ------------------------------------ Batch B practice tools & weapons --
+    // Bury tool: P1 is buried, cannot drive, and firing explodes at the barrel (hurts P1).
+    await setupTest(0, 45, 60);
+    await clickSel('#test-bury');
+    await sleep(140);
+    const tBury0 = await tank(0);
+    const buryShape = (await solidAt(200, 410)) && !(await solidAt(200, 440));
+    const buryScore = await shot('phase3-bury.png');
+    results.shotBury = buryScore;
+    await clickSel('#move-right');
+    await sleep(350);
+    const tBury1 = await tank(0);
+    const sBeforeFire = (await hud()).scores;
+    await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32);
+    // A blocked shot goes InFlight -> Settling within one frame: wait for it to leave Aiming,
+    // then for the blast and dirt settle to finish.
+    const buryStarted = await waitFor('window.dustfall.hud().phase !== 0', 1500, 8);
+    const buryEnded = await waitFor('window.dustfall.hud().phase === 0', 8000, 25);
+    await sleep(80);
+    const buryDbg = await debugState();
+    const hBuryFire = await hud();
+    check('practice Bury tool buries P1 without overwriting it; buried tank cannot drive', tBury0.x === 200 && tBury0.y === 450 && buryShape && tBury1.x === 200, JSON.stringify({ tank: tBury0, afterMove: tBury1.x, buryShape }));
+    check('buried tank fires: the shot explodes at the barrel and hurts its owner', buryStarted && buryEnded && buryDbg.x > 190 && buryDbg.x < 235 && buryDbg.y < 450 && buryDbg.y > 380 && hBuryFire.scores[1] > sBeforeFire[1] && hBuryFire.scores[0] === sBeforeFire[0] && hBuryFire.turn === 0, JSON.stringify({ impact: [buryDbg.x, buryDbg.y], scores: hBuryFire.scores }));
+    // Clear the dirt and the same move is legal again.
+    await evaluate('window.dustfall.exports().df_test_fill(window.dustfall.handle(), 140, 380, 270, 455, false)');
+    await sleep(60);
+    await clickSel('#move-right');
+    await sleep(350);
+    const tBury2 = await tank(0);
+    check('buried tank can drive once the dirt is cleared', tBury2.x === 224, `x ${tBury0.x} -> ${tBury1.x} -> ${tBury2.x}`);
+
+    // Pillar tool: raises a pillar between the tanks that blocks a flat shot.
+    await setupTest(0, 0, 100);
+    await clickSel('#test-pillar');
+    await sleep(140);
+    const pillarShape = (await solidAt(500, 440)) && (await solidAt(500, 360)) && !(await solidAt(484, 400));
+    results.shotPillar = await shot('phase3-pillar.png');
+    // Place the shooter closer so a flat shot reaches the pillar before dropping below its base.
+    await evaluate('window.dustfall.exports().df_test_tank(window.dustfall.handle(), 0, 300, 450, 0, 100)');
+    await sleep(100);
+    await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32);
+    const pillarLaunched = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
+    const pillarEnded = await waitFor('window.dustfall.hud().phase === 0', 8000, 25);
+    const pillarDbg = await debugState();
+    check('practice Pillar tool raises a test pillar between tanks and blocks a flat shot', pillarShape && pillarLaunched && pillarEnded && pillarDbg.x === 485 && pillarDbg.y === 441, JSON.stringify({ pillarShape, impact: [pillarDbg.x, pillarDbg.y] }));
+
+    // Batch B weapons in the practice range: card shows them as live weapons, each fires and sounds.
+    const batchB = [[8, 'Mole'], [9, 'Scoop'], [10, 'Mudslinger'], [11, 'Spire']];
+    let batchBOk = true;
+    const batchBLog = [];
+    for (const [id, name] of batchB) {
+      await setupTest(id, 45, 60);
+      const dB = await dom();
+      const cardOk = dB.weaponName === name && dB.weaponMeta.includes('pts') && !dB.weaponMeta.includes('preview');
+      const before = await audioState();
+      await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32);
+      const launched = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
+      if (id === 8) {
+        const tunnelling = await waitFor('window.dustfall.hud().phase === 1 && (window.dustfall.exports().df_debug(window.dustfall.handle()) >> 23n & 0xFFFFn) > 100n', 4000, 15);
+        results.shotMole = await shot('phase3-mole.png');
+        if (!tunnelling) batchBOk = false;
+      }
+      const ended = await waitFor('window.dustfall.hud().phase === 0', 12000, 25);
+      await sleep(80);
+      if (id === 9) results.shotScoop = await shot('phase3-scoop.png');
+      if (id === 10) results.shotMudslinger = await shot('phase3-mudslinger.png');
+      const after = await audioState();
+      const hB = await hud();
+      const soundOk = (after.weapons[id] || 0) > (before.weapons[id] || 0);
+      const stillPractice = hB.turn === 0 && hB.volley === 0 && (await weapons()).mode === 1;
+      if (!cardOk || !launched || !ended || !soundOk || !stillPractice) batchBOk = false;
+      batchBLog.push({ id, name, cardOk, launched, ended, soundOk, stillPractice, meta: dB.weaponMeta });
+    }
+    results.batchB = batchBLog;
+    check('Batch B weapons (Mole, Scoop, Mudslinger, Spire) are live in practice: card, fire, settle, sound', batchBOk, batchBLog.map(b => `${b.name}:${b.cardOk && b.launched && b.ended && b.soundOk && b.stillPractice ? 'ok' : 'FAIL ' + JSON.stringify(b)}`).join(', '));
     // ------------------------------------------------- back to match (deal) --
     const hashBeforeMatch = await terrainHash();
     await clickSel('#mode-match');
@@ -381,7 +461,9 @@ async function main() {
       prevWeapon[expectedTurn] = wBefore.weapon;
       // Fire with the button on the first shot, Space on the rest.
       if (si === 0) await clickSel('#fire'); else { await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32); }
-      const launched = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
+      // A shot blocked at the barrel (buried tank) goes InFlight -> Settling within one
+      // frame, so wait for the phase to leave Aiming rather than for InFlight specifically.
+      const launched = await waitFor('window.dustfall.hud().phase !== 0', 1500, 8);
       if (!launched) matchOk = false;
       if (si === 0) {
         // Input is ignored while the weapon is in flight.

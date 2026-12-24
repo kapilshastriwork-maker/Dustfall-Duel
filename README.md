@@ -1,12 +1,14 @@
 # Dustfall Duel
 
 An original turn-based artillery game written in [Blood](https://github.com/anomalyco/blood),
-compiled to WebAssembly and played in the browser. Phase 3 (Weapons) **Batch A**
-is in: 20-weapon data table, shared multi-projectile pipeline, per-turn point
-caps, practice range, match weapon dealing, and 8 playable weapons (Thumper,
-Big Anvil, Pinpoint, Trident, Hailstorm, Lantern Rain, Skipjack, Tumbler).
-The other 12 weapons are in the table and dealt in matches as plain-blast
-previews until Batches B (terrain) and C (energy/control/special) land.
+compiled to WebAssembly and played in the browser. Phase 3 (Weapons) **Batches
+A and B** are in: 20-weapon data table, shared multi-projectile pipeline,
+per-turn point caps, practice range with test tools, match weapon dealing, and
+12 playable weapons — Batch A (Thumper, Big Anvil, Pinpoint, Trident,
+Hailstorm, Lantern Rain, Skipjack, Tumbler) and Batch B terrain weapons (Mole,
+Scoop, Mudslinger, Spire). The remaining 8 weapons are in the table and dealt
+in matches as plain-blast previews until Batch C (energy/control/special)
+lands.
 
 ![Dustfall Duel — match](docs/screenshots/phase3-start.png)
 
@@ -22,7 +24,8 @@ opens the browser (use `--no-open` or `--port N` if needed). Requires Blood
 
 **Controls (keyboard):** `←` `→` aim (0–180°), `↑` `↓` power (0–100),
 `A` `D` move (4 moves per player, 24 px each), `Q` `E` previous/next weapon,
-`Space` fire. In **Practice** mode: `Z` `X` move the target, `R` resets the
+`Space` fire. In **Practice** mode: `Z` `X` move the target, `T` raises a test
+pillar between the tanks, `B` buries the shooter under a mound, `R` resets the
 map. On the results screen `Space`/`Enter` or the Rematch button starts a new
 match. The control deck below the field has mouse and touch buttons for
 everything, plus a MATCH / PRACTICE toggle. Click or press a key once to
@@ -35,8 +38,9 @@ enable sound.
   (all 20 dealt across both players); each weapon is used once and selection
   auto-advances to the next unused one (Q/E cycles unused weapons).
 - **Practice range:** any of the 20 weapons via Q/E, unlimited shots, calm
-  wind (0), unlimited moves, a movable target tank (Z/X) and a map reset (R).
-  Scores accumulate so you can see a weapon's blast and point cap.
+  wind (0), unlimited moves, a movable target tank (Z/X), a map reset (R), and
+  test tools (T Pillar, B Bury) so the terrain edge cases can be tried
+  directly. Scores accumulate so you can see a weapon's blast and point cap.
 - **Wind** is seeded, redrawn each volley, shared by both players in that
   volley, and ranges −40..40 px/s².
 - **Weapons** are data rows in `src/weapons/weapons.blood` (points per blast,
@@ -52,6 +56,18 @@ enable sound.
   - **Skipjack** — bounces up to 3 times before bursting (80 pts, cap 80).
   - **Tumbler** — rolls downhill on first contact, bursts when it stops
     (85 pts, cap 85).
+  - **Mole** — enters the ground and tunnels 240 px along its travel
+    direction, carving a tube, then bursts (60 pts, cap 60).
+  - **Scoop** — removes a wide, shallow bowl of dirt; almost no damage
+    (10 pts, cap 10).
+  - **Mudslinger** — drops a mound of dirt that buries tanks in a pocket
+    (20 pts, cap 20).
+  - **Spire** — raises a narrow pillar that blocks shots (20 pts, cap 20).
+- **Terrain edge rules:** added dirt never overwrites a tank or moves it
+  through the ground; a buried tank can still aim and fire (a shot blocked at
+  the barrel explodes there and can hurt its owner) but cannot drive until
+  the dirt is cleared; removing dirt under a tank or pillar makes it fall;
+  edge effects stay in bounds.
 - **Scoring:** each blast scores up to its weapon's points, falling linearly
   to 0 at its score radius from the target's hitbox. Points go to the player
   who does NOT own the hit tank; each recipient's total is capped per turn by
@@ -84,9 +100,9 @@ scripted 10-volley match.
 $env:Path = "$env:LOCALAPPDATA\Programs\Blood\bin;$env:Path"
 blood check
 blood lint
-blood test --engine vm        # 71 tests
-node tools/wasm-check.mjs     # Wasm parity: scenarios, Batch A weapons, practice/deal, full match, render
-node tools/play-test.mjs      # headless Chrome: practice range, all Batch A weapons, full match, results, Rematch, FPS
+blood test --engine vm        # 88 tests
+node tools/wasm-check.mjs     # Wasm parity: scenarios, Batch A/B weapons, edge rules, practice/deal, full match, render
+node tools/play-test.mjs      # headless Chrome: practice tools, all Batch A/B weapons, full match, results, Rematch, FPS
 ```
 
 ## Docs
@@ -102,10 +118,10 @@ node tools/play-test.mjs      # headless Chrome: practice range, all Batch A wea
 - Native Windows builds/tests are unavailable on this machine (missing Windows
   SDK); the project targets the browser Wasm build and runs tests on the VM
   engine plus Node Wasm checks.
-- Batches B (Mole, Scoop, Mudslinger, Spire) and C (Cinder Flow, Sky Lance,
-  Arc Coil, Seeker, Shove, Vortex, Echo, Meteor Call) are not implemented yet;
-  those 12 weapons currently fire as plain blasts with their own stats,
-  colours and sounds (marked "preview" on the weapon card).
+- Batch C (Cinder Flow, Sky Lance, Arc Coil, Seeker, Shove, Vortex, Echo,
+  Meteor Call) is not implemented yet; those 8 weapons currently fire as plain
+  blasts with their own stats, colours and sounds (marked "preview" on the
+  weapon card).
 - Detailed weapon VFX, draft, AI, menu and settings are Phases 4–6.
 - If a tank's whole column is blasted to the bottom of the field, it comes to
   rest on the bottom edge (row 599) instead of falling out of the world.

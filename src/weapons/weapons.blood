@@ -38,6 +38,39 @@ pub const BEH_VORTEX: u8 = 12
 pub const BEH_ECHO: u8 = 13
 pub const BEH_METEOR: u8 = 14
 
+// Batch B (terrain) tuning as named data. These are tactical tools, so their direct
+// damage is deliberately below the main damage weapons (Thumper 100 / Pinpoint 150)
+// and their caps are small: shaping the map or burying a tank should not out-score
+// a clean hit. Radii are the visual/blast footprint; score radii are tight.
+pub const MOLE_POINTS: u16 = 60
+pub const MOLE_CAP: u16 = 60
+pub const MOLE_RADIUS: u16 = 20
+pub const MOLE_SCORE_RADIUS: u16 = 44
+pub const MOLE_TUNNEL_RADIUS: i32 = 13
+pub const MOLE_TUNNEL_LEN: i32 = 240
+pub const MOLE_SPEED_KEPT: i32 = 70
+
+pub const SCOOP_POINTS: u16 = 10
+pub const SCOOP_CAP: u16 = 10
+pub const SCOOP_RADIUS: u16 = 58
+pub const SCOOP_SCORE_RADIUS: u16 = 30
+pub const SCOOP_BOWL_W: i32 = 116
+pub const SCOOP_BOWL_DEPTH: i32 = 44
+
+pub const MUDSLINGER_POINTS: u16 = 20
+pub const MUDSLINGER_CAP: u16 = 20
+pub const MUDSLINGER_RADIUS: u16 = 46
+pub const MUDSLINGER_SCORE_RADIUS: u16 = 36
+pub const MUDSLINGER_MOUND_W: i32 = 110
+pub const MUDSLINGER_MOUND_H: i32 = 48
+
+pub const SPIRE_POINTS: u16 = 20
+pub const SPIRE_CAP: u16 = 20
+pub const SPIRE_RADIUS: u16 = 28
+pub const SPIRE_SCORE_RADIUS: u16 = 32
+pub const SPIRE_PILLAR_W: i32 = 30
+pub const SPIRE_PILLAR_H: i32 = 96
+
 // Weapon ids (also the colour ids in dustfall.palette and the sound ids in web/audio.js).
 pub const W_THUMPER: u8 = 0
 pub const W_BIG_ANVIL: u8 = 1
@@ -98,18 +131,18 @@ pub fn stats(id: u8) -> Stats {
         5 => Stats { points: 35, cap: 105, radius: 22, score_radius: 40, color: 5, sound: 5, sparks: 14, behaviour: BEH_FLARE, p1: 6, p2: 45, p3: 20, p4: 90, p5: 300, p6: 0 },     // Lantern Rain
         6 => Stats { points: 80, cap: 80, radius: 30, score_radius: 56, color: 6, sound: 6, sparks: 44, behaviour: BEH_BOUNCE, p1: 3, p2: 40, p3: 55, p4: 0, p5: 0, p6: 0 },       // Skipjack
         7 => Stats { points: 85, cap: 85, radius: 30, score_radius: 56, color: 7, sound: 7, sparks: 40, behaviour: BEH_ROLL, p1: 360, p2: 1, p3: 260, p4: 45, p5: 0, p6: 0 },      // Tumbler
-        8 => Stats { points: 60, cap: 60, radius: 20, score_radius: 44, color: 8, sound: 8, sparks: 40, behaviour: BEH_BLAST, p1: 13, p2: 240, p3: 70, p4: 0, p5: 0, p6: 0 },      // Mole (placeholder blast until Batch B)
-        9 => Stats { points: 70, cap: 70, radius: 58, score_radius: 70, color: 9, sound: 9, sparks: 56, behaviour: BEH_BLAST, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },         // Scoop (placeholder)
-        10 => Stats { points: 50, cap: 50, radius: 46, score_radius: 58, color: 10, sound: 10, sparks: 56, behaviour: BEH_BLAST, p1: 1, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },      // Mudslinger (placeholder)
-        11 => Stats { points: 55, cap: 55, radius: 28, score_radius: 50, color: 11, sound: 11, sparks: 44, behaviour: BEH_BLAST, p1: 2, p2: 30, p3: 96, p4: 0, p5: 0, p6: 0 },    // Spire (placeholder)
-        12 => Stats { points: 25, cap: 100, radius: 14, score_radius: 30, color: 12, sound: 12, sparks: 12, behaviour: BEH_BLAST, p1: 10, p2: 160, p3: 140, p4: 0, p5: 0, p6: 0 }, // Cinder Flow (placeholder)
-        13 => Stats { points: 90, cap: 90, radius: 26, score_radius: 50, color: 13, sound: 13, sparks: 64, behaviour: BEH_BLAST, p1: 80, p2: 14, p3: 420, p4: 0, p5: 0, p6: 0 }, // Sky Lance (placeholder)
-        14 => Stats { points: 70, cap: 100, radius: 20, score_radius: 44, color: 14, sound: 14, sparks: 48, behaviour: BEH_BLAST, p1: 220, p2: 3, p3: 0, p4: 0, p5: 0, p6: 0 },   // Arc Coil (placeholder)
-        15 => Stats { points: 75, cap: 75, radius: 28, score_radius: 54, color: 15, sound: 15, sparks: 48, behaviour: BEH_BLAST, p1: 220, p2: 240, p3: 0, p4: 0, p5: 0, p6: 0 }, // Seeker (placeholder)
-        16 => Stats { points: 60, cap: 60, radius: 40, score_radius: 60, color: 16, sound: 16, sparks: 56, behaviour: BEH_BLAST, p1: 160, p2: 40, p3: 0, p4: 0, p5: 0, p6: 0 },  // Shove (placeholder)
-        17 => Stats { points: 65, cap: 65, radius: 44, score_radius: 60, color: 17, sound: 17, sparks: 56, behaviour: BEH_BLAST, p1: 170, p2: 36, p3: 80, p4: 0, p5: 0, p6: 0 }, // Vortex (placeholder)
-        18 => Stats { points: 70, cap: 140, radius: 32, score_radius: 56, color: 18, sound: 18, sparks: 56, behaviour: BEH_BLAST, p1: 30, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },   // Echo (placeholder)
-        19 => Stats { points: 100, cap: 100, radius: 58, score_radius: 80, color: 19, sound: 19, sparks: 72, behaviour: BEH_BLAST, p1: 120, p2: 26, p3: 0, p4: 0, p5: 0, p6: 0 }, // Meteor Call (placeholder)
+        8 => Stats { points: MOLE_POINTS, cap: MOLE_CAP, radius: MOLE_RADIUS, score_radius: MOLE_SCORE_RADIUS, color: 8, sound: 8, sparks: 40, behaviour: BEH_TUNNEL, p1: MOLE_TUNNEL_RADIUS, p2: MOLE_TUNNEL_LEN, p3: MOLE_SPEED_KEPT, p4: 0, p5: 0, p6: 0 },       // Mole
+        9 => Stats { points: SCOOP_POINTS, cap: SCOOP_CAP, radius: SCOOP_RADIUS, score_radius: SCOOP_SCORE_RADIUS, color: 9, sound: 9, sparks: 48, behaviour: BEH_TERRAIN, p1: 0, p2: SCOOP_BOWL_W, p3: SCOOP_BOWL_DEPTH, p4: 0, p5: 0, p6: 0 },        // Scoop (op 0: bowl)
+        10 => Stats { points: MUDSLINGER_POINTS, cap: MUDSLINGER_CAP, radius: MUDSLINGER_RADIUS, score_radius: MUDSLINGER_SCORE_RADIUS, color: 10, sound: 10, sparks: 56, behaviour: BEH_TERRAIN, p1: 1, p2: MUDSLINGER_MOUND_W, p3: MUDSLINGER_MOUND_H, p4: 0, p5: 0, p6: 0 }, // Mudslinger (op 1: mound)
+        11 => Stats { points: SPIRE_POINTS, cap: SPIRE_CAP, radius: SPIRE_RADIUS, score_radius: SPIRE_SCORE_RADIUS, color: 11, sound: 11, sparks: 44, behaviour: BEH_TERRAIN, p1: 2, p2: SPIRE_PILLAR_W, p3: SPIRE_PILLAR_H, p4: 0, p5: 0, p6: 0 },       // Spire (op 2: pillar)
+        12 => Stats { points: 25, cap: 100, radius: 14, score_radius: 30, color: 12, sound: 12, sparks: 12, behaviour: BEH_LIQUID, p1: 10, p2: 160, p3: 140, p4: 0, p5: 0, p6: 0 },    // Cinder Flow (placeholder until Batch C)
+        13 => Stats { points: 90, cap: 90, radius: 26, score_radius: 50, color: 13, sound: 13, sparks: 64, behaviour: BEH_BEAM, p1: 80, p2: 14, p3: 420, p4: 0, p5: 0, p6: 0 },      // Sky Lance (placeholder)
+        14 => Stats { points: 70, cap: 100, radius: 20, score_radius: 44, color: 14, sound: 14, sparks: 48, behaviour: BEH_CHAIN, p1: 220, p2: 3, p3: 0, p4: 0, p5: 0, p6: 0 },      // Arc Coil (placeholder)
+        15 => Stats { points: 75, cap: 75, radius: 28, score_radius: 54, color: 15, sound: 15, sparks: 48, behaviour: BEH_HOMING, p1: 220, p2: 240, p3: 0, p4: 0, p5: 0, p6: 0 },   // Seeker (placeholder)
+        16 => Stats { points: 60, cap: 60, radius: 40, score_radius: 60, color: 16, sound: 16, sparks: 56, behaviour: BEH_KNOCKBACK, p1: 160, p2: 40, p3: 0, p4: 0, p5: 0, p6: 0 }, // Shove (placeholder)
+        17 => Stats { points: 65, cap: 65, radius: 44, score_radius: 60, color: 17, sound: 17, sparks: 56, behaviour: BEH_VORTEX, p1: 170, p2: 36, p3: 80, p4: 0, p5: 0, p6: 0 },    // Vortex (placeholder)
+        18 => Stats { points: 70, cap: 140, radius: 32, score_radius: 56, color: 18, sound: 18, sparks: 56, behaviour: BEH_ECHO, p1: 30, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },      // Echo (placeholder)
+        19 => Stats { points: 100, cap: 100, radius: 58, score_radius: 80, color: 19, sound: 19, sparks: 72, behaviour: BEH_METEOR, p1: 120, p2: 26, p3: 0, p4: 0, p5: 0, p6: 0 },  // Meteor Call (placeholder)
         _ => Stats { points: 0, cap: 0, radius: 0, score_radius: 0, color: 20, sound: 20, sparks: 0, behaviour: BEH_BLAST, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },
     }
 }
@@ -169,6 +202,5 @@ pub fn description(id: u8) -> str {
 /// True when this weapon's behaviour is implemented (later-batch weapons run as blasts).
 pub fn is_placeholder(id: u8) -> bool {
     let b = stats(id).behaviour
-    b == BEH_TUNNEL || b == BEH_TERRAIN || b == BEH_LIQUID || b == BEH_BEAM || b == BEH_CHAIN
-        || b == BEH_HOMING || b == BEH_KNOCKBACK || b == BEH_VORTEX || b == BEH_ECHO || b == BEH_METEOR
+    b >= BEH_LIQUID
 }

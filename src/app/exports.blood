@@ -21,7 +21,8 @@ pub fn df_free(handle: u64) -> bool {
 
 /// Input action: 1 left, 2 right, 3 power up, 4 power down, 5 fire, 6 move left,
 /// 7 move right, 8 rematch, 9 weapon prev, 10 weapon next, 11 target left (practice),
-/// 12 target right (practice), 13 reset map (practice). Ignored when not allowed.
+/// 12 target right (practice), 13 reset map (practice), 14 test pillar (practice),
+/// 15 test bury (practice). Ignored when not allowed.
 @export("df_input")
 pub fn df_input(handle: u64, action: u32, down: bool) -> bool {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }
@@ -291,6 +292,16 @@ pub fn df_test_tank(handle: u64, idx: u32, x: i32, y: i32, aim: i32, power: i32)
 
 priv fn clamp_power(p: i32) -> i32 {
     if p < 0 { 0 } else if p > 100 { 100 } else { p }
+}
+
+/// Resolves a weapon impact at (x, y) and starts the settle phase. Test/debug only.
+@export("df_test_impact")
+pub fn df_test_impact(handle: u64, weapon: u32, x: i32, y: i32) -> bool {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    if weapon >= 20 { return false }
+    s.game.test_impact(weapon.to_u8(), x, y)
+    true
 }
 
 /// Fills (or clears) a terrain rectangle on the current test setup. Test/debug only.
