@@ -1,39 +1,39 @@
 {
   "headless": true,
-  "startedAt": "2026-12-24T12:26:54.308Z",
+  "startedAt": "2026-12-24T12:39:22.473Z",
   "start": {
     "angle": 45,
     "power": 70,
     "phase": 0
   },
-  "shotStart": "19ea01846dddf693",
+  "shotStart": "4ae0d608dbbb69e6",
   "perf": {
-    "frames": 492,
-    "ms": 4006.9,
-    "fps": 122.8,
-    "p50": 7,
-    "p95": 14,
-    "max": 27.7,
-    "over20": 2,
-    "hudFps": 120
+    "frames": 434,
+    "ms": 3006.3,
+    "fps": 144.4,
+    "p50": 6.9,
+    "p95": 7.1,
+    "max": 7.2,
+    "over20": 0,
+    "hudFps": 144
   },
   "afterRight": {
-    "angle": 80,
+    "angle": 79,
     "power": 70,
     "phase": 0
   },
   "afterUp": {
-    "angle": 80,
+    "angle": 79,
     "power": 100,
     "phase": 0
   },
-  "shotFlight": "04af8ccf3766cb7e",
-  "shotBlast": "a05acd5baf4f559c",
-  "shotAfter": "c75587790e7aae19",
+  "shotFlight": "8415312fa4349410",
+  "shotBlast": "d5920c8c82a39826",
+  "shotAfter": "cb663be7cd76fd95",
   "impact": {
-    "x": 513,
-    "y": 424,
-    "crater": 1579
+    "x": 533,
+    "y": 395,
+    "crater": 2053
   },
   "audio": {
     "hasContext": true,
@@ -49,6 +49,6 @@
     "power": 70,
     "phase": 0
   },
-  "shotNew": "0ef541326b2b2901",
-  "finishedAt": "2026-12-24T12:27:08.141Z"
+  "shotNew": "3cfbb5296cc27063",
+  "finishedAt": "2026-12-24T12:39:34.706Z"
 }

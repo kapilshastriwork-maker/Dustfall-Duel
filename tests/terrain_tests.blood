@@ -70,6 +70,25 @@ test "terrain: tanks have flat pads to rest on" {
     }
 }
 
+test "terrain: pads blend smoothly into the hills with no vertical edges" {
+    let t = gen(1234)
+    // No column-to-column cliffs anywhere (a hard pad edge would jump by 20+ px at once).
+    for xi in 0..959u64 {
+        let a = t.surface_y(xi.to_i32())
+        let b = t.surface_y(xi.to_i32() + 1)
+        let d = if a > b { a - b } else { b - a }
+        assert d <= 8
+    }
+    // The pad middle is flat, and the shoulder still curves back toward the hills.
+    let pad = t.surface_y(140)
+    assert t.surface_y(120) == pad && t.surface_y(160) == pad
+    let varied: u32 = 0
+    for xi in 60..=220u64 {
+        if t.surface_y(xi.to_i32()) != pad { varied += 1 }
+    }
+    assert varied > 20
+}
+
 test "terrain: explosion removes only pixels inside its radius" {
     let t = dustfall.terrain.Terrain.flat(100)
     let before = t.hash()
@@ -109,5 +128,5 @@ test "terrain: explosion on an edge is clipped and safe" {
 test "terrain: known seed 1234 hash" {
     // Captured from the VM run; the Node Wasm check asserts the same value.
     let t = gen(1234)
-    assert t.hash() == 0x85ECAAD1320EF280
+    assert t.hash() == 0x3FEF20925FEFA4FE
 }

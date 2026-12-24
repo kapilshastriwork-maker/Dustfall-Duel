@@ -46,7 +46,7 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   const a = e.df_new(1234n), b = e.df_new(1234n), c = e.df_new(1235n);
   const ha = u64(e.df_terrain_hash(a)), hb = u64(e.df_terrain_hash(b)), hc = u64(e.df_terrain_hash(c));
   check('same seed gives the same terrain (Wasm)', ha === hb, hex(ha));
-  check('seed 1234 terrain hash matches the VM test', ha === 0x99E35D67926372FDn, hex(ha));
+  check('seed 1234 terrain hash matches the VM test', ha === 0xD9F9A3C49CB7BABFn, hex(ha));
   check('different seed gives different terrain (Wasm)', ha !== hc, hex(hc));
   check('new game starts at angle 45, power 70, aiming', JSON.stringify(hudOf(a)) === JSON.stringify({ angle: 45, power: 70, phase: 0 }), JSON.stringify(hudOf(a)));
   e.df_free(a); e.df_free(b); e.df_free(c);

@@ -11,16 +11,33 @@ pub const FRAME_BYTES: u32 = 2304000
 
 pub fn draw(g: dustfall.sim.Game, mut out: [u8]) -> u32 {
     if out.len() < FRAME_BYTES.to_u64() { return 0u32 }
+    // First solid row per column: lets ridges stop at the terrain and terrain skip empty sky.
+    let tops = [0i32; 960]
+    compute_tops(g, mut tops)
     draw_sky(mut out)
     draw_stars(mut out)
-    draw_ridges(mut out)
-    draw_terrain(g, mut out)
+    draw_ridges(mut out, tops)
+    draw_terrain(g, tops, mut out)
     draw_tank(mut out, g.player, g.angle)
     draw_tank(mut out, g.enemy, g.enemy.aim)
     draw_shell_and_trail(g, mut out)
+    draw_above_marker(g, mut out)
     draw_blast(g, mut out)
     draw_particles(g, mut out)
     FRAME_BYTES
+}
+
+priv fn compute_tops(g: dustfall.sim.Game, mut tops: [i32]) {
+    let x: i32 = 0
+    while x < W {
+        let y: i32 = 0
+        let base = x.to_u64()
+        while y < H && g.terrain.mask[y.to_u64() * 960u64 + base] == 0 {
+            y += 1
+        }
+        tops[x.to_u64()] = y
+        x += 1
+    }
 }
 
 // ------------------------------------------------------------------ sky ----
@@ -75,14 +92,14 @@ priv fn draw_stars(mut out: [u8]) {
     }
 }
 
-priv fn draw_ridges(mut out: [u8]) {
+priv fn draw_ridges(mut out: [u8], tops: [i32]) {
     // Far ridge: dark violet, slow hills.
-    ridge_layer(mut out, 0xA11CE, 160, 7, 372, 56, 26, 20, 58)
+    ridge_layer(mut out, tops, 0xA11CE, 160, 7, 372, 56, 26, 20, 58)
     // Near ridge: deeper indigo, slightly taller and closer.
-    ridge_layer(mut out, 0xB0B5, 110, 10, 414, 44, 19, 14, 46)
+    ridge_layer(mut out, tops, 0xB0B5, 110, 10, 414, 44, 19, 14, 46)
 }
 
-priv fn ridge_layer(mut out: [u8], seed: u64, step: i32, count: u32, base: i32, amp: i32, r: i32, gr: i32, b: i32) {
+priv fn ridge_layer(mut out: [u8], tops: [i32], seed: u64, step: i32, count: u32, base: i32, amp: i32, r: i32, gr: i32, b: i32) {
     let rng = dustfall.rng.Rng.new(seed)
     let ctrl = [0i32; 16]
     let i: u32 = 0
@@ -104,9 +121,11 @@ priv fn ridge_layer(mut out: [u8], seed: u64, step: i32, count: u32, base: i32, 
         let a = ctrl[ci.to_u64()].to_i64()
         let c = ctrl[(ci + 1).to_u64()].to_i64()
         let n = a + ((c - a) * w) / 65536
-        let top = base - n.to_i32()
+        let top = clamp_i32(base - n.to_i32(), 0, H)
+        // Only fill down to the terrain surface; anything lower is overwritten anyway.
+        let limit = tops[x.to_u64()]
         let y = top
-        while y < H {
+        while y < limit {
             let idx = ((y * W + x) * 4).to_u64()
             out[idx] = ru
             out[idx + 1u64] = gu
@@ -120,64 +139,74 @@ priv fn ridge_layer(mut out: [u8], seed: u64, step: i32, count: u32, base: i32, 
 
 // -------------------------------------------------------------- terrain ----
 
-priv fn draw_terrain(g: dustfall.sim.Game, mut out: [u8]) {
+priv fn draw_terrain(g: dustfall.sim.Game, tops: [i32], mut out: [u8]) {
+    // One color per world row, precomputed once per frame: the per-pixel loop then
+    // has no divisions and soil layers stay fixed in world space.
+    let lut = [0u32; 600]
+    let yy: i32 = 0
+    while yy < H {
+        let (lr, lg, lb) = soil_color(yy)
+        lut[yy.to_u64()] = (lr.to_u32() << 16) | (lg.to_u32() << 8) | lb.to_u32()
+        yy += 1
+    }
     let x: i32 = 0
     while x < W {
-        let top: i32 = -1
-        let y: i32 = 0
-        while y < H {
-            let mi = (y * W + x).to_u64()
-            if g.terrain.mask[mi] != 0 {
-                if top < 0 { top = y }
-                let depth = y - top
-                let (sr, sg, sb): (i32, i32, i32) = if depth == 0 {
-                    (255, 208, 138)
-                } else if depth == 1 {
-                    (234, 156, 106)
-                } else {
-                    // Side exposure brightens soil that faces an open tunnel or the field edge.
-                    let left_open = x == 0 || g.terrain.mask[mi - 1u64] == 0
-                    let right_open = x == W - 1 || g.terrain.mask[mi + 1u64] == 0
-                    let (br, bg, bb) = soil_color(depth)
-                    // Fine speckle grain from an integer hash (kept inside i64 with a 32-bit mask).
-                    let h1 = (x.to_i64() * 374761393 + y.to_i64() * 668265263) & 0xFFFFFFFF
-                    let h2 = ((h1 ^ (h1 >> 13)) * 1274126177) & 0xFFFFFFFF
-                    let grain = ((h2 >> 8) & 7).to_i32() - 3
-                    if left_open || right_open {
-                        (br + grain + 34, bg + grain + 24, bb + grain + 14)
+        let top = tops[x.to_u64()]
+        if top < H {
+            let y = top
+            while y < H {
+                let mi = (y * W + x).to_u64()
+                if g.terrain.mask[mi] != 0 {
+                    let depth = y - top
+                    let (sr, sg, sb): (i32, i32, i32) = if depth == 0 {
+                        (255, 208, 138)
+                    } else if depth == 1 {
+                        (234, 156, 106)
                     } else {
-                        (br + grain, bg + grain, bb + grain)
+                        // Side exposure brightens soil that faces an open tunnel or the field edge.
+                        let left_open = x == 0 || g.terrain.mask[mi - 1u64] == 0
+                        let right_open = x == W - 1 || g.terrain.mask[mi + 1u64] == 0
+                        let packed = lut[y.to_u64()]
+                        let br = ((packed >> 16) & 255).to_i32()
+                        let bg = ((packed >> 8) & 255).to_i32()
+                        let bb = (packed & 255).to_i32()
+                        // Cheap speckle grain (small i32 math, no overflow).
+                        let grain = (((x * 73 + y * 151) ^ (x * 13 + y * 7)) & 7) - 4
+                        if left_open || right_open {
+                            (br + grain + 34, bg + grain + 24, bb + grain + 14)
+                        } else {
+                            (br + grain, bg + grain, bb + grain)
+                        }
                     }
+                    let idx = mi * 4u64
+                    out[idx] = clamp_u8(sr)
+                    out[idx + 1u64] = clamp_u8(sg)
+                    out[idx + 2u64] = clamp_u8(sb)
+                    out[idx + 3u64] = 255u8
                 }
-                let idx = mi * 4u64
-                out[idx] = clamp_u8(sr)
-                out[idx + 1u64] = clamp_u8(sg)
-                out[idx + 2u64] = clamp_u8(sb)
-                out[idx + 3u64] = 255u8
+                y += 1
             }
-            y += 1
         }
         x += 1
     }
 }
 
-/// Layered soil palette by depth below the local surface.
-priv fn soil_color(depth: i32) -> (i32, i32, i32) {
-    if depth <= 9 {
-        (158, 98, 82)
-    } else if depth <= 15 {
-        // topsoil -> subsoil
-        let t = depth - 10
-        (158 - (46 * t) / 6, 98 - (30 * t) / 6, 82 + (10 * t) / 6)
-    } else if depth <= 50 {
-        // subsoil with faint strata bands
-        if (depth / 7) % 2 == 0 { (112, 68, 94) } else { (104, 62, 88) }
-    } else if depth <= 62 {
-        // subsoil -> bedrock
-        let t = depth - 51
-        (104 - (44 * t) / 11, 62 - (18 * t) / 11, 88 - (4 * t) / 11)
+/// Fixed world-space soil strata, keyed by absolute row `y`:
+/// warm rose topsoil high up, plum subsoil in the middle, slate bedrock below.
+priv fn soil_color(y: i32) -> (i32, i32, i32) {
+    let band = if (y / 26) % 2 == 0 { 0 } else { -6 }
+    if y < 300 {
+        (166, 106, 86)
+    } else if y < 336 {
+        let t = y - 300
+        (166 - (38 * t) / 36, 106 - (24 * t) / 36, 86 + (12 * t) / 36)
+    } else if y < 420 {
+        (128 + band, 82 + band, 98 + band)
+    } else if y < 456 {
+        let t = y - 420
+        (128 - (62 * t) / 36 + band, 82 - (30 * t) / 36 + band, 98 - (4 * t) / 36 + band)
     } else {
-        (60, 44, 84)
+        (66 + band, 52 + band, 94 + band)
     }
 }
 
@@ -338,6 +367,34 @@ priv fn draw_shell_and_trail(g: dustfall.sim.Game, mut out: [u8]) {
     }
 }
 
+/// While the shell is above the top of the field, point at it from the top edge.
+priv fn draw_above_marker(g: dustfall.sim.Game, mut out: [u8]) {
+    if g.phase != .InFlight || g.shell.py() >= 0 { return }
+    let cx = clamp_i32(g.shell.px(), 18, W - 19)
+    // Soft pulsing glow behind the arrow.
+    let pulse = 80 + ((g.tick / 3) % 4).to_i32() * 14
+    add_circle(mut out, cx, 11, 17, 90, 200, 255, pulse)
+    // Upward triangle: apex at row 4, base at row 12.
+    let row: i32 = 0
+    while row < 9 {
+        let half = row
+        let x = cx - half
+        while x <= cx + half {
+            put(mut out, x, 4 + row, 205, 244, 255)
+            x += 1
+        }
+        row += 1
+    }
+    // Short stem so it reads as an arrow, not a dot.
+    let sx = cx - 3
+    while sx <= cx + 3 {
+        put(mut out, sx, 14, 120, 212, 255)
+        put(mut out, sx, 15, 120, 212, 255)
+        put(mut out, sx, 16, 90, 170, 235)
+        sx += 1
+    }
+}
+
 priv fn draw_blast(g: dustfall.sim.Game, mut out: [u8]) {
     if g.phase != .Blast { return }
     let age = g.blast_steps.to_i32()
@@ -453,3 +510,4 @@ priv fn clamp_u8(v: i32) -> u8 {
 
 priv fn min_i32(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
 priv fn max_i32(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
+priv fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 { if v < lo { lo } else if v > hi { hi } else { v } }

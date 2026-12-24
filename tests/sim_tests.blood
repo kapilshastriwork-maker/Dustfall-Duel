@@ -173,7 +173,7 @@ test "sim: known new-game terrain for seed 1234" {
     let g = dustfall.sim.Game.new(1234)
     assert g.player.x == 155 && g.player.y == 440
     assert g.enemy.x == 782 && g.enemy.y == 430
-    assert g.terrain.hash() == 0x99E35D67926372FD
+    assert g.terrain.hash() == 0xD9F9A3C49CB7BABF
     assert g.angle == 45 && g.power == 70
     assert g.phase == .Aiming
 }
