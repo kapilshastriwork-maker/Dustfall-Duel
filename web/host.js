@@ -297,8 +297,7 @@ function refreshWeaponCard(id, mode) {
   }
   const info = weaponInfo(id);
   el.weaponName.textContent = info.name;
-  const preview = info.behaviour >= 7 ? ' · preview' : '';
-  el.weaponMeta.textContent = `${info.points} pts · r${info.radius} · cap ${info.cap}${preview}`;
+  el.weaponMeta.textContent = `${info.points} pts · r${info.radius} · cap ${info.cap}`;
   el.weaponDesc.textContent = info.desc;
   el.weaponDot.style.background = SWATCH[info.color] || '#ffcf7a';
   el.weaponDot.style.boxShadow = `0 0 8px ${SWATCH[info.color] || '#ffcf7a'}`;

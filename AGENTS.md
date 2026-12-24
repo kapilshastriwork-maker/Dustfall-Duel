@@ -1,16 +1,14 @@
 # AGENTS.md — Dustfall Duel
 
 Original turn-based artillery game in the Blood language. Read `docs/PLAN.md`
-first. **Phase 3 (Weapons) Batches A and B are complete: framework, practice
-range, match dealing/selection, Batch A (Thumper, Big Anvil, Pinpoint, Trident,
-Hailstorm, Lantern Rain, Skipjack, Tumbler) and Batch B terrain weapons (Mole,
-Scoop, Mudslinger, Spire). Batch C (energy/control/special: Cinder Flow, Sky
-Lance, Arc Coil, Seeker, Shove, Vortex, Echo, Meteor Call) is next — do not
-start it without being asked.** The 8 Batch C weapons exist in the data table
-with their own points/cap/radius/colour/sound and future behaviour tags but
-temporarily run as plain blasts (`resolve_impact` only special-cases terrain
-weapons). Commit after each working step and run `blood check` after every
-change.
+first. **Phase 3 (Weapons) is complete — all 20 weapons are implemented and
+live: framework, practice range with test tools, match dealing/selection,
+Batch A (Thumper, Big Anvil, Pinpoint, Trident, Hailstorm, Lantern Rain,
+Skipjack, Tumbler), Batch B terrain (Mole, Scoop, Mudslinger, Spire) and
+Batch C energy/control/special (Cinder Flow, Sky Lance, Arc Coil, Seeker,
+Shove, Vortex, Echo, Meteor Call). Phase 4 (detailed VFX) is next — do not
+start it without being asked.** There are no preview weapons or labels left.
+Commit after each working step and run `blood check` after every change.
 
 ## Toolchain (pinned)
 
@@ -100,8 +98,9 @@ Before calling a change done: `blood check`, `blood lint`,
     colour/sound ids) as data rows (`Stats`: points, cap, radius,
     score_radius, color, sound, sparks, behaviour, p1..p6). The sim dispatches
     only on `behaviour` (`BEH_BLAST`, `BEH_SPLIT`, `BEH_FLARE`, `BEH_BOUNCE`,
-    `BEH_ROLL`, `BEH_TUNNEL`, `BEH_TERRAIN`; Batch C tags exist but currently
-    fall through to plain blasts). No per-weapon checks in the loop.
+    `BEH_ROLL`, `BEH_TUNNEL`, `BEH_TERRAIN`, `BEH_LIQUID`, `BEH_BEAM`,
+    `BEH_CHAIN`, `BEH_HOMING`, `BEH_KNOCKBACK`, `BEH_VORTEX`, `BEH_ECHO`,
+    `BEH_METEOR`). No per-weapon checks in the loop.
     Batch A: Thumper (basic blast), Big Anvil (wide blast), Pinpoint (tiny
     high-score blast), Trident (3-shell fan at apex), Hailstorm (8 scatter
     bomblets at apex), Lantern Rain (6 slow flares, fuse 300 steps, gravity
@@ -129,14 +128,59 @@ Before calling a change done: `blood check`, `blood lint`,
       stays buried, while removing dirt under a tank/pillar makes it fall.
       A buried tank can still aim and fire; a shot blocked along the barrel
       (pivot → muzzle crosses solid) explodes at the first solid pixel and can
-      hurt its owner. A buried tank cannot drive until its body is clear.
-      Terrain ops clamp to the field (edge effects stay in bounds).
+      hurt its owner (`Game.barrel_blocked()` drives the HUD warning). A buried
+      tank cannot drive until its body is clear. Terrain ops clamp to the
+      field (edge effects stay in bounds).
+    Batch C (named tuning constants in `weapons.blood`):
+    - **Cinder Flow** (25 pts / cap 100 / r14 / sr30, `BEH_LIQUID`): parent
+      impact releases 10 seeded liquid droplets (`PK_LIQUID`, spread 26 px,
+      initial speed 60..140 px/s). Droplets roll downhill along the terrain
+      (slope accel 70, flat friction 90, uphill 260 px/s², cap 140 px/s, stop
+      < 20 px/s or 160 steps), pool, burn 36 steps, then burst (each blast
+      25 pts under the 100 cap).
+    - **Sky Lance** (90 pts / cap 90 / r26 / sr50, `BEH_BEAM`): marks the
+      column, waits 80 steps (warning column rendered), then strikes a 29 px
+      wide vertical beam (carve depth 24 px below impact, length 420 px up),
+      scoring tanks in the column with linear falloff from the column rect.
+    - **Arc Coil** (70 pts / cap 100 / r20 / sr44, `BEH_CHAIN`): 10 px zap
+      blast at impact, then lightning chains up to 3 links from point to
+      point to nearest un-hit tanks within 220 px; each link deals
+      70*(220-d)/220 points; arcs drawn for 10 steps (`EK_CHAIN`). Direct hit
+      is 70 + 70 capped at 100.
+    - **Seeker** (75 pts / cap 75 / r28 / sr54, `BEH_HOMING`): homes toward
+      the opponent tank's hitbox centre for up to 240 steps with 220 px/s²
+      steering, turn rate limited to 55 deg/s and max speed 520 px/s; gravity
+      and wind still apply and it can miss (e.g. fired backwards off the field).
+    - **Shove** (45 pts / cap 45 / r36 / sr50, `BEH_KNOCKBACK`): blast then
+      pushes tanks within 160 px away from the blast by up to 40 px (linear
+      falloff); `move_tank_horizontal` stops at the field edge, 53 px
+      separation from the other tank, or solid dirt; the settle phase drops it
+      onto lower ground.
+    - **Vortex** (65 pts / cap 65 / r44 / sr60, `BEH_VORTEX`): 24-step delayed
+      implosion (`EK_VORTEX`); carves a 16 px crater, detaches unsupported
+      dirt, pulls loose dirt cells within 80 px up to 36 px toward the centre
+      and pulls nearby tanks within 170 px up to 36 px inward (same collision
+      rules as Shove), then scores under the 65 cap.
+    - **Echo** (70 pts / cap 140 / r32 / sr56, `BEH_ECHO`): blasts immediately
+      and queues `EK_ECHO` for a second identical blast at the same spot after
+      30 steps (70 + 70 capped at 140).
+    - **Meteor Call** (100 pts / cap 100 / r58 / sr80, `BEH_METEOR`): marks the
+      impact, waits 120 steps (`EK_METEOR`), then drops 4 seeded secondary
+      meteors (radius 16, scattered within 26 px via game RNG) and the main
+      meteor at the mark (radius 58); all damage shares the 100 cap.
+    - **Hard limits:** every effect uses a bounded timer (80/120/30/24/10
+      steps), liquid droplets cap at 160 roll + 36 burn steps, projectiles cap
+      at `MAX_FLIGHT_STEPS`, so no turn can hang. Blocked-barrel shots are
+      always one plain blast at the barrel (`do_blast`), never delayed effects.
   - **Combat pipeline:** up to 16 projectiles (`Projectile`, `fresh` flag
     skips the first tick), parallel trails (`Vec<Trail>`, 128 points), 16
-    delayed effects (`Effect`), 12 flashes. A turn is `InFlight` while any
-    projectile is active, then `Settling` (blast flash, dirt detach/fall, tank
-    drop) until dirt and effects are done. Multi-blast turns accumulate dirt
+    delayed effects (`Effect`: EK_ECHO, EK_METEOR, EK_BEAM, EK_VORTEX,
+    EK_CHAIN), 12 flashes. A turn is `InFlight` while any projectile or effect
+    is active, then `Settling` (blast flash, dirt detach/fall, tank drop) until
+    dirt and effects are done. Multi-blast turns accumulate dirt
     (`settle.detach_unsupported` appends) and score under the turn cap.
+    Renderer draws effect visuals too (beam warning column, meteor mark, echo
+    ring, vortex rings, chain arcs) and small liquid droplets.
   - **Phases:** `Aiming -> InFlight -> Settling -> (next Aiming | Results)`.
     All input is ignored in `InFlight` and `Settling`; in `Results` only
     `INPUT_REMATCH` is accepted.
@@ -242,7 +286,7 @@ src/weapons/weapons.blood  20-weapon data table: stats, behaviour tags, names, d
 src/core/sim.blood         Game state, modes, loadouts, selection, projectiles, effects, behaviours, blasts, settle, rematch, events
 src/app/render.blood       RGBA software renderer (sky, ridges, strata, dirt, tanks, trails/shells, fx, edge markers)
 src/app/exports.blood      df_* Wasm exports
-tests/*_tests.blood        VM tests (rng, terrain, ballistics, scoring, settle, sim, match, weapons, terrain_weapons)
+tests/*_tests.blood        VM tests (rng, terrain, ballistics, scoring, settle, sim, match, weapons, terrain_weapons, energy_weapons)
 web/index.html, host.js, audio.js   thin browser host, weapon card + mode toggle, Web Audio synth per weapon (no assets)
 web/dustfall.wasm          build output (gitignored)
 tools/build.mjs            blood build wrapper
@@ -253,15 +297,29 @@ docs/                      PLAN.md, capability.md, blood-version.md, blood-issue
 experiments/capability/    Phase 1 capability probes (separate packages, not part of game)
 ```
 
-### Where things go next (Phase 3 Batch C+, not yet built)
+### Where things go next (Phase 4+, not yet built)
 
-- Batch C (energy/control/special): Cinder Flow, Sky Lance, Arc Coil, Seeker,
-  Shove, Vortex, Echo, Meteor Call — implement `BEH_LIQUID/BEAM/CHAIN/HOMING/
-  KNOCKBACK/VORTEX/ECHO/METEOR` (Echo/Meteor use the existing `Effect` slots;
-  the data rows already carry their params and tags, and currently fall
-  through to plain blasts). Replace `is_placeholder` checks/tests then.
-- Detailed VFX are Phase 4; no draft, AI or menu yet (Phases 6+).
+- Detailed VFX are Phase 4 (current effects are functional flat shapes/rings/
+  arcs/sparks, no sprite sheets or particles per weapon yet).
+- No draft, AI or menu yet (Phases 6+).
 - Tests go in `tests/<area>_tests.blood` with `namespace dustfall.tests.<area>`.
+
+## Test coverage map (Phase 3 Batch C DONE WHEN)
+
+| Requirement | VM tests (`blood test --engine vm`) | Wasm (`node tools/wasm-check.mjs`) |
+|---|---|---|
+| Cinder Flow runs downhill, pools, burns out | `Cinder Flow runs, pools and burns out (10 droplets)` (399 steps, 10 blasts, hash `0x9D14EB754C6F501B`), `Cinder Flow liquid flows downhill on a slope` | fingerprint steps 399 / 10 blasts / hash; slope via VM |
+| Sky Lance column after warning | `Sky Lance marks, waits and strikes the column` (284 steps, 725 px slot, hash `0x6B255F5372F23898`), `Sky Lance delay 80 steps then column damage` (0 at 79, 90 at 80) | fingerprint + 0/0/90 at steps 79/80 |
+| Arc Coil chains nearby tanks | `Arc Coil chains to a nearby tank from the impact` (25 pts, hash `0xFF322CDEB3BC3480`), `Arc Coil range, direct hit and cap` (out of range 0; direct 70+30=100) | fingerprint + direct hit 100 with two TankHits |
+| Seeker homing + can miss | `Seeker homes toward the opponent and can still miss` (impact 634→734, 19 pts; backwards leaves field in 73 steps) | fingerprint + backwards miss |
+| Shove pushes, low damage | `Shove blast and push near target` (32 pts, 700→736), `Shove push stays in field and stops before dirt`, `Shove never overlaps tanks and pushes off ledges` | fingerprint + push 736/wall 713 + ledge/two-tank rules via VM |
+| Vortex pulls tanks and loose dirt | `Vortex implodes after a 24-step delay` (hash `0x4C67CCE5EFAA38E8`), `Vortex pulls close tanks without overlap and stops at dirt`, `Vortex pulls loose dirt to its center` (all cells pulled to x=400), `Vortex pulls a tank off a ledge and it falls` | fingerprint + 24-step delay + wall 687 + pair 447/500 |
+| Echo double blast | `Echo explodes twice at the same spot` (234 steps, hash `0x072C9FC9F48A08C8`), `Echo second blast after 30 steps, capped at 140` | fingerprint + 70/70/140 at 29/30 steps |
+| Meteor Call mark + seeded meteors | `Meteor Call marks, waits 120 steps, then seeded meteors fall around it` (324 steps, 5 blasts, hash `0x620739308D339B30`), `Meteor Call delay and cap 100` | fingerprint + 0/0/100 delay + 5 blasts + total damage 100 |
+| Hard time limits | `hard time limits Cinder Flow and Sky Lance`, `Arc Coil and Seeker`, `Shove and Vortex`, `Echo and Meteor Call` (<800 steps, no leftovers) | full-match all-20 step bound + blocked loop; VM covers limits |
+| Per-turn caps for multi-hit/delayed | `Batch C per-turn point caps` + delay/cap checks above | delay/cap checks above + full match |
+| Blocked barrel for every weapon | `blocked barrel is a single plain blast for weapons 0..4 / 5..9 / 10..14 / 15..19` (single blast, no delayed effects, owner hurt) | blocked barrel loop all 20 weapons: warn bit, 1 blast, owner hurt, no leftovers |
+| No preview labels + all 20 in a full match | `Batch C data ... fully non-preview` (all 20 `is_placeholder` false) | full 10-volley match seed 777 uses all 20 weapons once, deterministic, ends Results; play-test full match checks every card has no "preview" |
 
 ## Test coverage map (Phase 3 Batch B DONE WHEN)
 

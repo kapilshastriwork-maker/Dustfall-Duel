@@ -70,8 +70,10 @@ test "terrain weapons: Batch B data is named, tactical and implemented" {
     assert !dustfall.weapons.is_placeholder(dustfall.weapons.W_SCOOP)
     assert !dustfall.weapons.is_placeholder(dustfall.weapons.W_MUDSLINGER)
     assert !dustfall.weapons.is_placeholder(dustfall.weapons.W_SPIRE)
-    assert dustfall.weapons.is_placeholder(dustfall.weapons.W_CINDER_FLOW)
-    assert dustfall.weapons.is_placeholder(dustfall.weapons.W_METEOR_CALL)
+    // Batch C weapons are implemented now too (no preview labels anywhere).
+    for id in 0..20u32 {
+        assert !dustfall.weapons.is_placeholder(id.to_u8())
+    }
     // Terrain tools are tactical: direct damage stays below the main damage weapons.
     assert mole.points == dustfall.weapons.MOLE_POINTS && mole.points == 60
     assert scoop.points == dustfall.weapons.SCOOP_POINTS && scoop.points == 10

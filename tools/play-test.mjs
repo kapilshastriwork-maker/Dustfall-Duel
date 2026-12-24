@@ -294,7 +294,7 @@ async function main() {
       await setupTest(id, 45, 60);
       const dW = await dom();
       const wW = await weapons();
-      const nameOk = wW.weapon === id && dW.weaponName === await weaponNameOf(id);
+      const nameOk = wW.weapon === id && dW.weaponName === await weaponNameOf(id) && !dW.weaponMeta.includes('preview');
       const before = await audioState();
       await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32);
       const launched = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
@@ -420,6 +420,54 @@ async function main() {
     }
     results.batchB = batchBLog;
     check('Batch B weapons (Mole, Scoop, Mudslinger, Spire) are live in practice: card, fire, settle, sound', batchBOk, batchBLog.map(b => `${b.name}:${b.cardOk && b.launched && b.ended && b.soundOk && b.stillPractice ? 'ok' : 'FAIL ' + JSON.stringify(b)}`).join(', '));
+
+    // Batch C weapons in the practice range: live cards (no preview labels), delays/effects, sounds.
+    const batchC = [[12, 'Cinder Flow'], [13, 'Sky Lance'], [14, 'Arc Coil'], [15, 'Seeker'], [16, 'Shove'], [17, 'Vortex'], [18, 'Echo'], [19, 'Meteor Call']];
+    let batchCOk = true;
+    const batchCLog = [];
+    for (const [id, name] of batchC) {
+      await setupTest(id, 45, 60);
+      const dC = await dom();
+      const cardOk = dC.weaponName === name && dC.weaponMeta.includes('pts') && !dC.weaponMeta.includes('preview');
+      const before = await audioState();
+      await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32);
+      const launched = await waitFor('window.dustfall.hud().phase !== 0', 1500, 8);
+      if (id === 13) {
+        const warned = await waitFor('window.dustfall.hud().phase === 1 && ((window.dustfall.exports().df_debug(window.dustfall.handle()) >> 45n) & 31n) > 0n', 5000, 15);
+        results.shotSkyLance = await shot('phase3-skylance.png');
+        if (!warned) batchCOk = false;
+      } else if (id === 19) {
+        const marked = await waitFor('window.dustfall.hud().phase === 1 && ((window.dustfall.exports().df_debug(window.dustfall.handle()) >> 45n) & 31n) > 0n', 5000, 15);
+        results.shotMeteor = await shot('phase3-meteor.png');
+        if (!marked) batchCOk = false;
+      }
+      const ended = await waitFor('window.dustfall.hud().phase === 0', 15000, 25);
+      await sleep(80);
+      if (id === 12) results.shotCinder = await shot('phase3-cinder.png');
+      if (id === 17) results.shotVortex = await shot('phase3-vortex.png');
+      const after = await audioState();
+      const hC = await hud();
+      const soundOk = (after.weapons[id] || 0) > (before.weapons[id] || 0);
+      const stillPractice = hC.turn === 0 && hC.volley === 0 && (await weapons()).mode === 1;
+      if (!cardOk || !launched || !ended || !soundOk || !stillPractice) batchCOk = false;
+      batchCLog.push({ id, name, cardOk, launched, ended, soundOk, stillPractice, meta: dC.weaponMeta });
+    }
+    results.batchC = batchCLog;
+    check('Batch C weapons (Cinder Flow, Sky Lance, Arc Coil, Seeker, Shove, Vortex, Echo, Meteor Call) are live in practice: card, fire, settle, sound', batchCOk, batchCLog.map(b => `${b.name}:${b.cardOk && b.launched && b.ended && b.soundOk && b.stillPractice ? 'ok' : 'FAIL ' + JSON.stringify(b)}`).join(', '));
+    // Blocked barrel with a delayed weapon (Echo): one plain blast, no second echo, warning shown.
+    await setupTest(18, 45, 60);
+    await clickSel('#test-bury');
+    await sleep(140);
+    const dEchoWarn = await dom();
+    const echoBefore = await audioState();
+    await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32);
+    const echoStarted = await waitFor('window.dustfall.hud().phase !== 0', 1500, 8);
+    const echoEnded = await waitFor('window.dustfall.hud().phase === 0', 8000, 25);
+    await sleep(120);
+    const echoAfter = await audioState();
+    const hEcho = await hud();
+    check('blocked barrel warning and single blast for Echo (no delayed second blast)', dEchoWarn.barrelWarning && echoStarted && echoEnded && (echoAfter.weapons[18] || 0) === (echoBefore.weapons[18] || 0) + 1 && hEcho.scores[1] > 0 && hEcho.scores[0] === 0, JSON.stringify({ warn: dEchoWarn.barrelWarning, echoBooms: (echoAfter.weapons[18] || 0) - (echoBefore.weapons[18] || 0), scores: hEcho.scores }));
+
     // ------------------------------------------------- back to match (deal) --
     const hashBeforeMatch = await terrainHash();
     await clickSel('#mode-match');
@@ -458,7 +506,7 @@ async function main() {
       const wBefore = await weapons();
       const dBefore = await dom();
       if (hBefore.turn !== expectedTurn || hBefore.phase !== 0) matchOk = false;
-      const cardOk = dBefore.weaponName === await weaponNameOf(wBefore.weapon);
+      const cardOk = dBefore.weaponName === await weaponNameOf(wBefore.weapon) && !dBefore.weaponMeta.includes('preview');
       // Auto-advance: the weapon shown for this turn differs from the player's previous shot.
       const advanced = prevSlot[expectedTurn] < 0 || (wBefore.slot !== prevSlot[expectedTurn] && wBefore.weapon !== prevWeapon[expectedTurn]);
       firedIds.push(wBefore.weapon);

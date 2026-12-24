@@ -21,6 +21,7 @@ pub const EK_ECHO: u8 = 1
 pub const EK_METEOR: u8 = 2
 pub const EK_BEAM: u8 = 3
 pub const EK_VORTEX: u8 = 4
+pub const EK_CHAIN: u8 = 5
 
 /// Steps a blast flash (core + expanding ring) stays visible.
 pub const FLASH_LIFE: u32 = 30

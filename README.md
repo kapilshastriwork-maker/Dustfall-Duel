@@ -1,14 +1,12 @@
 # Dustfall Duel
 
 An original turn-based artillery game written in [Blood](https://github.com/anomalyco/blood),
-compiled to WebAssembly and played in the browser. Phase 3 (Weapons) **Batches
-A and B** are in: 20-weapon data table, shared multi-projectile pipeline,
-per-turn point caps, practice range with test tools, match weapon dealing, and
-12 playable weapons — Batch A (Thumper, Big Anvil, Pinpoint, Trident,
-Hailstorm, Lantern Rain, Skipjack, Tumbler) and Batch B terrain weapons (Mole,
-Scoop, Mudslinger, Spire). The remaining 8 weapons are in the table and dealt
-in matches as plain-blast previews until Batch C (energy/control/special)
-lands.
+compiled to WebAssembly and played in the browser. **Phase 3 (Weapons) is
+complete**: all 20 weapons are implemented and live — Batch A (Thumper, Big
+Anvil, Pinpoint, Trident, Hailstorm, Lantern Rain, Skipjack, Tumbler), Batch B
+terrain (Mole, Scoop, Mudslinger, Spire) and Batch C energy/control/special
+(Cinder Flow, Sky Lance, Arc Coil, Seeker, Shove, Vortex, Echo, Meteor Call).
+There are no preview weapons or labels left.
 
 ![Dustfall Duel — match](docs/screenshots/phase3-start.png)
 
@@ -63,6 +61,22 @@ enable sound.
   - **Mudslinger** — drops a mound of dirt that buries tanks in a pocket
     (20 pts, cap 20).
   - **Spire** — raises a narrow pillar that blocks shots (20 pts, cap 20).
+  - **Cinder Flow** — releases 10 burning liquid droplets that run downhill,
+    pool and burn out (25 each, cap 100).
+  - **Sky Lance** — marks a column, waits 80 steps, then a vertical beam
+    strikes it (90 pts, cap 90).
+  - **Arc Coil** — lightning chains from the impact to nearby tanks within
+    220 px (70 per link, cap 100).
+  - **Seeker** — weak, turn-rate-limited homing toward the opponent; it can
+    still miss (75 pts, cap 75).
+  - **Shove** — low-damage blast that pushes nearby tanks away (45 pts,
+    cap 45).
+  - **Vortex** — implodes after 24 steps, pulling nearby tanks and loose dirt
+    toward its centre (65 pts, cap 65).
+  - **Echo** — explodes, then explodes again at the same spot 30 steps later
+    (70 each, cap 140).
+  - **Meteor Call** — marks the impact, waits 120 steps, then seeded meteors
+    fall around it (100 pts total, cap 100).
 - **Terrain edge rules:** added dirt never overwrites a tank or moves it
   through the ground; a buried tank can still aim and fire (a shot blocked at
   the barrel explodes there and can hurt its owner, and the HUD shows a clear
@@ -101,9 +115,9 @@ scripted 10-volley match.
 $env:Path = "$env:LOCALAPPDATA\Programs\Blood\bin;$env:Path"
 blood check
 blood lint
-blood test --engine vm        # 88 tests
-node tools/wasm-check.mjs     # Wasm parity: scenarios, Batch A/B weapons, edge rules, practice/deal, full match, render
-node tools/play-test.mjs      # headless Chrome: practice tools, all Batch A/B weapons, full match, results, Rematch, FPS
+blood test --engine vm        # 116 tests
+node tools/wasm-check.mjs     # Wasm parity: scenarios, all 20 weapons, edge rules, practice/deal, full matches, render
+node tools/play-test.mjs      # headless Chrome: practice tools, all 20 weapons, full match, results, Rematch, FPS
 ```
 
 ## Docs
@@ -119,10 +133,7 @@ node tools/play-test.mjs      # headless Chrome: practice tools, all Batch A/B w
 - Native Windows builds/tests are unavailable on this machine (missing Windows
   SDK); the project targets the browser Wasm build and runs tests on the VM
   engine plus Node Wasm checks.
-- Batch C (Cinder Flow, Sky Lance, Arc Coil, Seeker, Shove, Vortex, Echo,
-  Meteor Call) is not implemented yet; those 8 weapons currently fire as plain
-  blasts with their own stats, colours and sounds (marked "preview" on the
-  weapon card).
-- Detailed weapon VFX, draft, AI, menu and settings are Phases 4–6.
+- Detailed weapon VFX, draft, AI, menu and settings are Phases 4–6 (current
+  effect visuals are functional flat columns/rings/arcs/sparks).
 - If a tank's whole column is blasted to the bottom of the field, it comes to
   rest on the bottom edge (row 599) instead of falling out of the world.

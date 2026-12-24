@@ -1,0 +1,623 @@
+namespace dustfall.tests.energy_weapons
+
+priv fn run_until_turn_end(mut g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    while g.phase != dustfall.sim.Phase.Aiming && g.phase != dustfall.sim.Phase.Results && n < 12000 {
+        g.step()
+        n += 1
+    }
+    n
+}
+
+priv fn run_until_settling(mut g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    while g.phase == dustfall.sim.Phase.InFlight && n < 12000 {
+        g.step()
+        n += 1
+    }
+    n
+}
+
+priv fn pop_all(mut g: dustfall.sim.Game) -> Vec<u64> {
+    let out: Vec<u64> = []
+    while true {
+        let e = g.pop_event()
+        if e == 0 { break }
+        out.push(e)
+    }
+    out
+}
+
+priv fn count_code(events: Vec<u64>, code: u32) -> u32 {
+    let n: u32 = 0
+    for e in events {
+        if dustfall.sim.event_code(e) == code { n += 1 }
+    }
+    n
+}
+
+priv fn count_exploded(events: Vec<u64>, weapon: u32) -> u32 {
+    let n: u32 = 0
+    for e in events {
+        if dustfall.sim.event_code(e) == dustfall.sim.EVENT_EXPLODED && dustfall.sim.event_c(e) == weapon { n += 1 }
+    }
+    n
+}
+
+priv fn active_projectiles(g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    let i = 0u64
+    while i < dustfall.proj.MAX_PROJECTILES {
+        if g.projectiles[i].active { n += 1 }
+        i += 1
+    }
+    n
+}
+
+priv fn active_effects(g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    let i = 0u64
+    while i < dustfall.proj.MAX_EFFECTS {
+        if g.effects[i].active { n += 1 }
+        i += 1
+    }
+    n
+}
+
+priv fn body_empty(terrain: dustfall.terrain.Terrain, t: dustfall.tank.Tank) -> bool {
+    let x = t.x - dustfall.tank.HALF_WIDTH
+    while x <= t.x + dustfall.tank.HALF_WIDTH {
+        let y = t.y - dustfall.tank.HEIGHT
+        while y < t.y {
+            if terrain.solid(x, y) { return false }
+            y += 1
+        }
+        x += 1
+    }
+    true
+}
+
+/// Rebuilds a small flat arena around P1 with a small dirt block on the barrel ray
+/// (aim 45 crosses (208, 420)) so the barrel is blocked.
+priv fn reset_blocked_arena(mut g: dustfall.sim.Game, w: u8) {
+    g.terrain.fill_rect(120, 340, 300, 500, false)
+    g.terrain.fill_rect(120, 450, 300, 500, true)
+    g.terrain.fill_rect(205, 405, 215, 420, true)
+    g.tanks[0] = dustfall.tank.Tank { x: 200, y: 450, aim: 45, power: 60, color: 0 }
+    g.tanks[1] = dustfall.tank.Tank { x: 800, y: 450, aim: 135, power: 70, color: 1 }
+    g.practice_weapon = w
+    g.mode = .Practice
+    g.phase = .Aiming
+    g.turn = 0
+    g.volley = 0
+    g.wind = 0
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.turn_had_blast = false
+    g.last_blast = false
+    g.dirt.clear()
+}
+
+test "energy weapons: Batch C data is named, implemented and fully non-preview" {
+    let cinder = dustfall.weapons.stats(dustfall.weapons.W_CINDER_FLOW)
+    let sky = dustfall.weapons.stats(dustfall.weapons.W_SKY_LANCE)
+    let arc = dustfall.weapons.stats(dustfall.weapons.W_ARC_COIL)
+    let seek = dustfall.weapons.stats(dustfall.weapons.W_SEEKER)
+    let shove = dustfall.weapons.stats(dustfall.weapons.W_SHOVE)
+    let vortex = dustfall.weapons.stats(dustfall.weapons.W_VORTEX)
+    let echo = dustfall.weapons.stats(dustfall.weapons.W_ECHO)
+    let meteor = dustfall.weapons.stats(dustfall.weapons.W_METEOR_CALL)
+    assert cinder.behaviour == dustfall.weapons.BEH_LIQUID && cinder.points == 25 && cinder.cap == 100
+    assert sky.behaviour == dustfall.weapons.BEH_BEAM && sky.points == 90 && sky.cap == 90
+    assert arc.behaviour == dustfall.weapons.BEH_CHAIN && arc.points == 70 && arc.cap == 100
+    assert seek.behaviour == dustfall.weapons.BEH_HOMING && seek.points == 75 && seek.cap == 75
+    assert shove.behaviour == dustfall.weapons.BEH_KNOCKBACK && shove.points == 45 && shove.cap == 45
+    assert vortex.behaviour == dustfall.weapons.BEH_VORTEX && vortex.points == 65 && vortex.cap == 65
+    assert echo.behaviour == dustfall.weapons.BEH_ECHO && echo.points == 70 && echo.cap == 140
+    assert meteor.behaviour == dustfall.weapons.BEH_METEOR && meteor.points == 100 && meteor.cap == 100
+    assert cinder.p1 == 10 && cinder.p2 == 160 && cinder.p3 == 140 && cinder.p4 == 36 && cinder.p5 == 26
+    assert sky.p1 == 80 && sky.p2 == 14 && sky.p3 == 420 && sky.p4 == 24
+    assert arc.p1 == 220 && arc.p2 == 3 && arc.p3 == 10 && arc.p4 == 10
+    assert seek.p1 == 220 && seek.p2 == 240 && seek.p3 == 55 && seek.p4 == 520
+    assert shove.p1 == 160 && shove.p2 == 40
+    assert vortex.p1 == 170 && vortex.p2 == 36 && vortex.p3 == 80 && vortex.p4 == 24
+    assert echo.p1 == 30
+    assert meteor.p1 == 120 && meteor.p2 == 26 && meteor.p3 == 5 && meteor.p4 == 16
+    assert dustfall.weapons.name(12) == "Cinder Flow" && dustfall.weapons.name(19) == "Meteor Call"
+    // No preview weapons remain.
+    for id in 0..20u32 {
+        assert !dustfall.weapons.is_placeholder(id.to_u8())
+    }
+}
+
+test "energy weapons: Cinder Flow runs, pools and burns out (10 droplets)" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_CINDER_FLOW, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let ev = g.pop_event()
+    assert dustfall.sim.event_code(ev) == dustfall.sim.EVENT_FIRED
+    assert dustfall.sim.event_c(ev) == (60 | (12 << 8))
+    let steps = run_until_turn_end(mut g)
+    assert steps == 399
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    assert g.terrain.hash() == 0x9D14EB754C6F501B
+    assert active_projectiles(g) == 0 && active_effects(g) == 0
+    let events = pop_all(mut g)
+    assert count_exploded(events, 12) == 10
+    let lo: u32 = 9999
+    let hi: u32 = 0
+    for e in events {
+        if dustfall.sim.event_code(e) == dustfall.sim.EVENT_EXPLODED {
+            let ex = dustfall.sim.event_a(e)
+            if ex < lo { lo = ex }
+            if ex > hi { hi = ex }
+        }
+    }
+    assert lo < 600 && hi > 700
+}
+
+test "energy weapons: Cinder Flow liquid flows downhill on a slope" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_CINDER_FLOW, 200, 800, 45, 60, 0, 450)
+    // Flat until x=620, then a slope down to the right (ground drops 1 px every 2 px).
+    g.terrain = dustfall.terrain.Terrain.empty()
+    let x: i32 = 620
+    while x < 960 {
+        let top = 450 + (x - 620) / 2
+        let y = top
+        while y < 600 {
+            g.terrain.mask[(y * 960 + x).to_u64()] = 1u8
+            y += 1
+        }
+        x += 1
+    }
+    g.terrain.fill_rect(0, 450, 619, 599, true)
+    g.tanks[0] = dustfall.tank.Tank { x: 200, y: 450, aim: 45, power: 60, color: 0 }
+    g.tanks[1] = dustfall.tank.Tank { x: 800, y: g.terrain.surface_y(800), aim: 135, power: 70, color: 1 }
+    // One liquid droplet placed on the slope, rolling downhill to the right.
+    g.phase = .InFlight
+    g.projectiles[0] = dustfall.proj.Projectile {
+        active: true, kind: dustfall.proj.PK_LIQUID, weapon: dustfall.weapons.W_CINDER_FLOW,
+        owner: 0, rolling: true, split_done: false, fresh: false,
+        x: 640i64 * 65536, y: 460i64 * 65536, vx: 0, vy: 0, wind_step: 0,
+        age: 0, bounces_left: 0, fuse: 36, roll_dir: 1, roll_speed: 140 * 65536,
+        roll_steps: 0, tunnel_left: 0,
+    }
+    g.trails[0].reset(12)
+    g.trails[0].push(640i64 * 65536, 460i64 * 65536)
+    for _ in 0..30 { g.step() }
+    let p = g.projectiles[0]
+    assert p.active && p.rolling
+    let px = (p.x >> 16).to_i32()
+    let py = (p.y >> 16).to_i32()
+    assert px > 650 && py > 465
+    // It rolls, pools, burns out and bursts; never hangs.
+    let steps: u32 = 30
+    while g.projectiles[0].active && steps < 400 {
+        g.step()
+        steps += 1
+    }
+    assert !g.projectiles[0].active && steps < 400
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 0
+    let events = pop_all(mut g)
+    assert count_exploded(events, 12) == 1
+}
+
+test "energy weapons: Sky Lance marks, waits and strikes the column" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_SKY_LANCE, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let steps = run_until_turn_end(mut g)
+    assert steps == 284
+    assert g.impact_x == 634 && g.impact_y == 450 && g.crater_px == 725
+    assert g.terrain.hash() == 0x6B255F5372F23898
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    // Beam slot carved: 29 px wide, from the mark down 24 px (rows 450..474).
+    assert !g.terrain.solid(634, 460) && !g.terrain.solid(634, 474) && g.terrain.solid(634, 475)
+    assert !g.terrain.solid(620, 460) && !g.terrain.solid(648, 460)
+    assert g.terrain.solid(619, 460) && g.terrain.solid(649, 460)
+    let ev = pop_all(mut g)
+    assert count_exploded(ev, 13) == 1
+}
+
+test "energy weapons: Sky Lance delay 80 steps then column damage" {
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_SKY_LANCE, 200, 700, 45, 60, 0, 450)
+    h.test_impact(dustfall.weapons.W_SKY_LANCE, 700, 450)
+    assert h.phase == .InFlight && active_effects(h) == 1
+    assert h.effects[0].kind == dustfall.proj.EK_BEAM && h.effects[0].timer == 80
+    assert h.scores[0] == 0 && h.scores[1] == 0
+    for _ in 0..79 { h.step() }
+    assert h.scores[0] == 0
+    h.step()
+    assert h.scores[0] == 90 && h.scores[1] == 0
+    let _ = run_until_turn_end(mut h)
+    assert h.phase == .Aiming && active_effects(h) == 0
+}
+
+test "energy weapons: Arc Coil chains to a nearby tank from the impact" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_ARC_COIL, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let steps = run_until_turn_end(mut g)
+    assert steps == 214
+    assert g.impact_x == 634 && g.impact_y == 450 && g.crater_px == 169
+    assert g.terrain.hash() == 0xFF322CDEB3BC3480
+    // Impact is 140 px from the target hitbox (range 220): 70 * (220-140)/220 = 25.
+    assert g.scores[0] == 25 && g.scores[1] == 0
+    let ev = pop_all(mut g)
+    assert count_exploded(ev, 14) == 1
+    assert count_code(ev, dustfall.sim.EVENT_TANK_HIT) == 1
+}
+
+test "energy weapons: Arc Coil range, direct hit and cap" {
+    let h = dustfall.sim.Game.new(1)
+    // Out of range: target at x=900 is 274 px from impact x=600.
+    assert h.setup_range(dustfall.weapons.W_ARC_COIL, 200, 900, 45, 60, 0, 450)
+    h.test_impact(dustfall.weapons.W_ARC_COIL, 600, 450)
+    let _ = run_until_turn_end(mut h)
+    assert h.scores[0] == 0 && h.scores[1] == 0
+    // Direct hit: zap blast 70 + chain link 70, capped at 100.
+    assert h.setup_range(dustfall.weapons.W_ARC_COIL, 200, 700, 45, 60, 0, 450)
+    h.test_impact(dustfall.weapons.W_ARC_COIL, 700, 450)
+    let _ = run_until_turn_end(mut h)
+    assert h.scores[0] == 100 && h.scores[1] == 0
+    let ev = pop_all(mut h)
+    assert count_code(ev, dustfall.sim.EVENT_TANK_HIT) == 2
+    assert active_effects(h) == 0
+}
+
+test "energy weapons: Seeker homes toward the opponent and can still miss" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_SEEKER, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let steps = run_until_turn_end(mut g)
+    assert steps == 200
+    // A plain 45 deg / 60 shot lands at x=634; homing pulls it to x=734 (near the target).
+    assert g.impact_x == 734 && g.impact_y == 450 && g.crater_px == 1255
+    assert g.terrain.hash() == 0xED85594D87D6B558
+    assert g.scores[0] == 19 && g.scores[1] == 0
+    // Fired backwards it leaves the field before it can turn around: a miss, no blast.
+    assert g.setup_range(dustfall.weapons.W_SEEKER, 200, 800, 160, 60, 0, 450)
+    assert g.fire()
+    let missSteps = run_until_turn_end(mut g)
+    assert missSteps == 73
+    assert g.scores[0] == 0 && g.scores[1] == 0 && !g.last_blast
+    let ev = pop_all(mut g)
+    assert count_exploded(ev, 15) == 0
+    assert active_projectiles(g) == 0
+}
+
+test "energy weapons: Shove blast and push near target" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_SHOVE, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 634 && g.impact_y == 450 && g.crater_px == 2063
+    assert g.terrain.hash() == 0x2F515838C0290CA8
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    // Blast at x=660: 32 points; pushes target 36 px away, from 700 to 736.
+    assert g.setup_range(dustfall.weapons.W_SHOVE, 200, 700, 45, 60, 0, 450)
+    g.test_impact(dustfall.weapons.W_SHOVE, 660, 450)
+    let _ = run_until_turn_end(mut g)
+    assert g.scores[0] == 32 && g.scores[1] == 0
+    assert g.tanks[1].x == 736 && g.tanks[1].y == 450
+}
+
+test "energy weapons: Shove push stays in field and stops before dirt" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_SHOVE, 200, 933, 45, 60, 0, 450)
+    // Blast at 850 is within push range of the edge tank but does not crater under it.
+    g.test_impact(dustfall.weapons.W_SHOVE, 850, 450)
+    let _ = run_until_turn_end(mut g)
+    assert g.tanks[1].x == 933 && g.tanks[1].y == 450
+    assert body_empty(g.terrain, g.tanks[1])
+    assert g.setup_range(dustfall.weapons.W_SHOVE, 200, 700, 45, 60, 0, 450)
+    g.terrain.fill_rect(740, 380, 745, 449, true)
+    g.test_impact(dustfall.weapons.W_SHOVE, 660, 450)
+    let _ = run_until_turn_end(mut g)
+    assert g.tanks[1].x == 713 && body_empty(g.terrain, g.tanks[1])
+}
+
+test "energy weapons: Shove never overlaps tanks and pushes off ledges" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_SHOVE, 200, 700, 45, 60, 0, 450)
+    g.tanks[0] = dustfall.tank.Tank { x: 440, y: 450, aim: 45, power: 60, color: 0 }
+    g.tanks[1] = dustfall.tank.Tank { x: 500, y: 450, aim: 135, power: 70, color: 1 }
+    g.test_impact(dustfall.weapons.W_SHOVE, 400, 450)
+    let _ = run_until_turn_end(mut g)
+    assert g.tanks[0].x == 447 && g.tanks[1].x == 521
+    assert g.tanks[1].x - g.tanks[0].x >= 53
+    assert g.setup_range(dustfall.weapons.W_SHOVE, 200, 730, 45, 60, 0, 450)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(0, 450, 759, 599, true)
+    g.terrain.fill_rect(760, 500, 959, 599, true)
+    g.tanks[0] = dustfall.tank.Tank { x: 200, y: 450, aim: 45, power: 60, color: 0 }
+    g.tanks[1] = dustfall.tank.Tank { x: 730, y: 450, aim: 135, power: 70, color: 1 }
+    g.test_impact(dustfall.weapons.W_SHOVE, 690, 450)
+    let _ = run_until_turn_end(mut g)
+    assert g.tanks[1].x == 766 && g.tanks[1].y == 500
+}
+
+test "energy weapons: Vortex implodes after a 24-step delay" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_VORTEX, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let steps = run_until_turn_end(mut g)
+    assert steps == 228
+    assert g.impact_x == 634 && g.impact_y == 450 && g.crater_px == 415
+    assert g.terrain.hash() == 0x4C67CCE5EFAA38E8
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    assert g.setup_range(dustfall.weapons.W_VORTEX, 200, 700, 45, 60, 0, 450)
+    g.test_impact(dustfall.weapons.W_VORTEX, 700, 450)
+    assert g.phase == .InFlight && active_effects(g) == 1
+    assert g.effects[0].kind == dustfall.proj.EK_VORTEX && g.effects[0].timer == 24
+    assert g.scores[0] == 0
+    for _ in 0..23 { g.step() }
+    assert g.scores[0] == 0
+    g.step()
+    assert g.scores[0] == 65 && g.scores[1] == 0
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && active_effects(g) == 0
+}
+
+test "energy weapons: Vortex pulls close tanks without overlap and stops at dirt" {
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_VORTEX, 200, 700, 45, 60, 0, 450)
+    h.tanks[0] = dustfall.tank.Tank { x: 440, y: 450, aim: 45, power: 60, color: 0 }
+    h.tanks[1] = dustfall.tank.Tank { x: 500, y: 450, aim: 135, power: 70, color: 1 }
+    h.test_impact(dustfall.weapons.W_VORTEX, 470, 450)
+    let _ = run_until_turn_end(mut h)
+    assert h.tanks[0].x == 447 && h.tanks[1].x == 500
+    assert h.tanks[1].x - h.tanks[0].x >= 53
+    // Wall x=655..660: tank at 700 pulled toward 600 stops at 687.
+    assert h.setup_range(dustfall.weapons.W_VORTEX, 200, 700, 45, 60, 0, 450)
+    h.terrain.fill_rect(655, 380, 660, 449, true)
+    h.test_impact(dustfall.weapons.W_VORTEX, 600, 450)
+    let _ = run_until_turn_end(mut h)
+    assert h.tanks[1].x == 687 && body_empty(h.terrain, h.tanks[1])
+}
+
+test "energy weapons: Vortex pulls loose dirt to its center" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_VORTEX, 200, 800, 45, 60, 0, 520)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(0, 520, 959, 599, true)
+    g.terrain.fill_rect(396, 400, 404, 519, true)
+    g.terrain.fill_rect(380, 385, 420, 399, true)
+    g.tanks[0] = dustfall.tank.Tank { x: 200, y: 520, aim: 45, power: 60, color: 0 }
+    g.tanks[1] = dustfall.tank.Tank { x: 800, y: 520, aim: 135, power: 70, color: 1 }
+    g.test_impact(dustfall.weapons.W_VORTEX, 400, 520)
+    let _ = run_until_settling(mut g)
+    assert g.dirt.len() > 1000
+    for c in g.dirt {
+        assert c.x == 400
+    }
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.dirt.len() == 0
+}
+
+test "energy weapons: Vortex pulls a tank off a ledge and it falls" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_VORTEX, 200, 740, 45, 60, 0, 450)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(0, 450, 759, 599, true)
+    g.terrain.fill_rect(760, 500, 959, 599, true)
+    g.tanks[0] = dustfall.tank.Tank { x: 200, y: 450, aim: 45, power: 60, color: 0 }
+    g.tanks[1] = dustfall.tank.Tank { x: 740, y: 450, aim: 135, power: 70, color: 1 }
+    g.test_impact(dustfall.weapons.W_VORTEX, 790, 500)
+    let _ = run_until_turn_end(mut g)
+    assert g.tanks[1].x == 764 && g.tanks[1].y == 500
+}
+
+test "energy weapons: Echo explodes twice at the same spot" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_ECHO, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let steps = run_until_turn_end(mut g)
+    assert steps == 234
+    assert g.impact_x == 634 && g.impact_y == 450 && g.crater_px == 0
+    assert g.terrain.hash() == 0x072C9FC9F48A08C8
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    let ev = pop_all(mut g)
+    assert count_exploded(ev, 18) == 2
+}
+
+test "energy weapons: Echo second blast after 30 steps, capped at 140" {
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_ECHO, 200, 700, 45, 60, 0, 450)
+    h.test_impact(dustfall.weapons.W_ECHO, 700, 450)
+    assert h.phase == .InFlight && active_effects(h) == 1
+    assert h.effects[0].kind == dustfall.proj.EK_ECHO && h.effects[0].timer == 30
+    assert h.scores[0] == 70 && h.scores[1] == 0
+    for _ in 0..29 { h.step() }
+    assert h.scores[0] == 70
+    h.step()
+    assert h.scores[0] == 140 && h.scores[1] == 0
+    let _ = run_until_turn_end(mut h)
+    assert h.phase == .Aiming && active_effects(h) == 0
+    let ev = pop_all(mut h)
+    assert count_exploded(ev, 18) == 2
+    assert count_code(ev, dustfall.sim.EVENT_TANK_HIT) == 2
+}
+
+test "energy weapons: Meteor Call marks, waits 120 steps, then seeded meteors fall around it" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_METEOR_CALL, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let steps = run_until_turn_end(mut g)
+    assert steps == 324
+    assert g.impact_x == 634 && g.impact_y == 450 && g.crater_px == 4403
+    assert g.terrain.hash() == 0x620739308D339B30
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    let ev = pop_all(mut g)
+    assert count_exploded(ev, 19) == 5
+    let k: u32 = 0
+    for e in ev {
+        if dustfall.sim.event_code(e) == dustfall.sim.EVENT_EXPLODED {
+            k += 1
+            let dx = dustfall.sim.event_a(e).to_i32() - 634
+            let dy = dustfall.sim.event_b(e).to_i32() - 450
+            assert dx >= -26 && dx <= 26 && dy >= -26 && dy <= 26
+        }
+    }
+    assert k == 5
+}
+
+test "energy weapons: Meteor Call delay and cap 100" {
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_METEOR_CALL, 200, 700, 45, 60, 0, 450)
+    h.test_impact(dustfall.weapons.W_METEOR_CALL, 700, 450)
+    assert h.phase == .InFlight && active_effects(h) == 1
+    assert h.effects[0].kind == dustfall.proj.EK_METEOR && h.effects[0].timer == 120
+    assert h.scores[0] == 0 && h.crater_px == 0
+    for _ in 0..119 { h.step() }
+    assert h.scores[0] == 0
+    h.step()
+    assert h.scores[0] == 100 && h.scores[1] == 0
+    let _ = run_until_turn_end(mut h)
+    assert h.phase == .Aiming && active_effects(h) == 0
+    let ev = pop_all(mut h)
+    assert count_exploded(ev, 19) == 5
+    assert count_code(ev, dustfall.sim.EVENT_TANK_HIT) == 1
+}
+
+test "energy weapons: Batch C per-turn point caps" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_CINDER_FLOW, 200, 700, 45, 60, 0, 450)
+    let k: u32 = 0
+    while k < 5 {
+        g.do_blast(dustfall.weapons.W_CINDER_FLOW, 0, 700, 450)
+        k += 1
+    }
+    assert g.scores[0] == 100
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_SKY_LANCE, 0, 700, 450)
+    g.do_blast(dustfall.weapons.W_SKY_LANCE, 0, 700, 450)
+    assert g.scores[0] == 90
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_ARC_COIL, 0, 700, 450)
+    g.do_blast(dustfall.weapons.W_ARC_COIL, 0, 700, 450)
+    assert g.scores[0] == 100
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_SEEKER, 0, 700, 450)
+    g.do_blast(dustfall.weapons.W_SEEKER, 0, 700, 450)
+    assert g.scores[0] == 75
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_SHOVE, 0, 700, 450)
+    g.do_blast(dustfall.weapons.W_SHOVE, 0, 700, 450)
+    assert g.scores[0] == 45
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_VORTEX, 0, 700, 450)
+    g.do_blast(dustfall.weapons.W_VORTEX, 0, 700, 450)
+    assert g.scores[0] == 65
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_ECHO, 0, 700, 450)
+    g.do_blast(dustfall.weapons.W_ECHO, 0, 700, 450)
+    g.do_blast(dustfall.weapons.W_ECHO, 0, 700, 450)
+    assert g.scores[0] == 140
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_METEOR_CALL, 0, 700, 450)
+    g.do_blast(dustfall.weapons.W_METEOR_CALL, 0, 700, 450)
+    assert g.scores[0] == 100
+    // Self-hits score for the opponent under the same cap.
+    g.scores = [0u32, 0u32]
+    g.turn_award = [0u32, 0u32]
+    g.do_blast(dustfall.weapons.W_SHOVE, 0, 200, 450)
+    assert g.scores[1] == 45 && g.scores[0] == 0
+}
+
+priv fn check_time_limit(mut g: dustfall.sim.Game, w: u8) {
+    assert g.setup_range(w, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let steps = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 0
+    assert steps < 800
+    assert active_projectiles(g) == 0 && active_effects(g) == 0
+}
+
+test "energy weapons: hard time limits Cinder Flow and Sky Lance" {
+    let g = dustfall.sim.Game.new(1)
+    check_time_limit(mut g, dustfall.weapons.W_CINDER_FLOW)
+    check_time_limit(mut g, dustfall.weapons.W_SKY_LANCE)
+}
+
+test "energy weapons: hard time limits Arc Coil and Seeker" {
+    let g = dustfall.sim.Game.new(1)
+    check_time_limit(mut g, dustfall.weapons.W_ARC_COIL)
+    check_time_limit(mut g, dustfall.weapons.W_SEEKER)
+}
+
+test "energy weapons: hard time limits Shove and Vortex" {
+    let g = dustfall.sim.Game.new(1)
+    check_time_limit(mut g, dustfall.weapons.W_SHOVE)
+    check_time_limit(mut g, dustfall.weapons.W_VORTEX)
+}
+
+test "energy weapons: hard time limits Echo and Meteor Call" {
+    let g = dustfall.sim.Game.new(1)
+    check_time_limit(mut g, dustfall.weapons.W_ECHO)
+    check_time_limit(mut g, dustfall.weapons.W_METEOR_CALL)
+}
+
+priv fn check_blocked_weapon(mut g: dustfall.sim.Game, w: u8) {
+    reset_blocked_arena(mut g, w)
+    assert g.barrel_blocked()
+    assert g.fire()
+    let steps = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 0 && steps < 400
+    assert active_projectiles(g) == 0 && active_effects(g) == 0
+    assert g.scores[0] == 0 && g.scores[1] > 0
+    let ev = pop_all(mut g)
+    // A blocked barrel is a single plain blast at the barrel: no delayed echoes/meteors/beams.
+    assert count_code(ev, dustfall.sim.EVENT_EXPLODED) == 1
+    assert count_exploded(ev, w.to_u32()) == 1
+}
+
+test "energy weapons: blocked barrel is a single plain blast for weapons 0..4" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    check_blocked_weapon(mut g, 0)
+    check_blocked_weapon(mut g, 1)
+    check_blocked_weapon(mut g, 2)
+    check_blocked_weapon(mut g, 3)
+    check_blocked_weapon(mut g, 4)
+}
+
+test "energy weapons: blocked barrel is a single plain blast for weapons 5..9" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    check_blocked_weapon(mut g, 5)
+    check_blocked_weapon(mut g, 6)
+    check_blocked_weapon(mut g, 7)
+    check_blocked_weapon(mut g, 8)
+    check_blocked_weapon(mut g, 9)
+}
+
+test "energy weapons: blocked barrel is a single plain blast for weapons 10..14" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    check_blocked_weapon(mut g, 10)
+    check_blocked_weapon(mut g, 11)
+    check_blocked_weapon(mut g, 12)
+    check_blocked_weapon(mut g, 13)
+    check_blocked_weapon(mut g, 14)
+}
+
+test "energy weapons: blocked barrel is a single plain blast for weapons 15..19" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    check_blocked_weapon(mut g, 15)
+    check_blocked_weapon(mut g, 16)
+    check_blocked_weapon(mut g, 17)
+    check_blocked_weapon(mut g, 18)
+    check_blocked_weapon(mut g, 19)
+}

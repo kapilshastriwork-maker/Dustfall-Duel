@@ -12,6 +12,12 @@ const DT: i64 = 120
 const GRAVITY_STEP: i64 = 327680
 /// Flare gravity: 90 px/s^2 / 120 Hz = 0.75 px/s = 49152 in Q16.16.
 const FLARE_GRAVITY_STEP: i64 = 49152
+/// Cinder Flow liquid rolling tuning (px/s^2).
+const LIQUID_SLOPE_ACCEL: i64 = 70
+const LIQUID_FLAT_FRICTION: i64 = 90
+const LIQUID_UPHILL_FRICTION: i64 = 260
+/// Liquid pools (starts burning out) below this speed.
+const LIQUID_STOP_SPEED: i64 = 20 * FP
 /// Sweep resolution for projectile collision: 1/4 pixel in Q16.16.
 const SUBSTEP: i64 = 16384
 
@@ -645,7 +651,13 @@ priv fn Game.spawn_projectile(
                 wind_step,
                 age: 0,
                 bounces_left: if kind == dustfall.proj.PK_BOUNCE { st.p1.to_u8() } else { 0u8 },
-                fuse: if kind == dustfall.proj.PK_FLARE { st.p5.to_u16() } else { 0u16 },
+                fuse: if kind == dustfall.proj.PK_FLARE {
+                    st.p5.to_u16()
+                } else if kind == dustfall.proj.PK_LIQUID {
+                    st.p4.to_u16()
+                } else {
+                    0u16
+                },
                 roll_dir: 0,
                 roll_speed: 0,
                 roll_steps: 0,
@@ -709,6 +721,8 @@ priv fn Game.launch_weapon(mut g: Game, weapon: u8, owner: u8, t: dustfall.tank.
         dustfall.proj.PK_ROLL
     } else if st.behaviour == dustfall.weapons.BEH_TUNNEL {
         dustfall.proj.PK_TUNNEL
+    } else if st.behaviour == dustfall.weapons.BEH_HOMING {
+        dustfall.proj.PK_HOMING
     } else {
         dustfall.proj.PK_SHELL
     }
@@ -725,6 +739,9 @@ priv fn Game.step_effects(mut g: Game) {
                 g.effects[i].active = false
                 match e.kind {
                     dustfall.proj.EK_ECHO => g.do_blast(e.weapon, e.owner, e.x, e.y),
+                    dustfall.proj.EK_BEAM => g.beam_strike(e.weapon, e.owner, e.x, e.y),
+                    dustfall.proj.EK_METEOR => g.meteor_strike(e.weapon, e.owner, e.x, e.y),
+                    dustfall.proj.EK_VORTEX => g.vortex_pull(e.weapon, e.owner, e.x, e.y),
                     _ => {}
                 }
             }
@@ -751,6 +768,10 @@ priv fn Game.step_one_projectile(mut g: Game, idx: u64) {
         return
     }
     let st = dustfall.weapons.stats(p.weapon)
+    if p.kind == dustfall.proj.PK_LIQUID {
+        g.step_liquid(idx, p, st)
+        return
+    }
     if p.kind == dustfall.proj.PK_ROLL && p.rolling {
         g.step_roll(idx, p, st)
         return
@@ -786,6 +807,45 @@ priv fn Game.step_one_projectile(mut g: Game, idx: u64) {
     // Ballistic flight: wind, gravity, apex split for splitter/flare weapons, swept collision.
     p.vx += p.wind_step
     p.vy += GRAVITY_STEP
+    if p.kind == dustfall.proj.PK_HOMING && p.age.to_i32() < st.p2 {
+        let ti = if p.owner == 0 { 1u64 } else { 0u64 }
+        let target = g.tanks[ti]
+        let tx = target.x.to_i64() * FP
+        let ty = (target.y - dustfall.tank.HEIGHT / 2).to_i64() * FP
+        let dx = tx - p.x
+        let dy = ty - p.y
+        let dist = isqrt_i64(dx * dx + dy * dy)
+        if dist > 0 {
+            let ux = (dx << 16) / dist
+            let uy = (dy << 16) / dist
+            let dv = (st.p1.to_i64() * FP) / DT
+            let want_vx = p.vx + ((ux * dv) >> 16)
+            let want_vy = p.vy + ((uy * dv) >> 16)
+            let dot = p.vx * want_vx + p.vy * want_vy
+            let cross = p.vx * want_vy - p.vy * want_vx
+            let max_tan = (st.p3.to_i64() * FP) / (57 * DT)
+            let abs_cross = if cross < 0 { -cross } else { cross }
+            let limited = dot <= 0 || abs_cross > (dot * max_tan) / FP
+            if limited {
+                let sign = if cross >= 0 { 1i64 } else { -1i64 }
+                let sin_d = sign * max_tan
+                let cos_d = FP - (max_tan * max_tan) / (2 * FP)
+                let rvx = (p.vx * cos_d - p.vy * sin_d) / FP
+                let rvy = (p.vx * sin_d + p.vy * cos_d) / FP
+                p.vx = rvx
+                p.vy = rvy
+            } else {
+                p.vx = want_vx
+                p.vy = want_vy
+            }
+            let max_sp = st.p4.to_i64() * FP
+            let sp = isqrt_i64(p.vx * p.vx + p.vy * p.vy)
+            if sp > max_sp && sp > 0 {
+                p.vx = (p.vx * max_sp) / sp
+                p.vy = (p.vy * max_sp) / sp
+            }
+        }
+    }
     if !p.split_done && p.vy >= 0
         && (st.behaviour == dustfall.weapons.BEH_SPLIT || st.behaviour == dustfall.weapons.BEH_FLARE) {
         p.split_done = true
@@ -876,7 +936,12 @@ priv fn Game.finish_projectile(mut g: Game, idx: u64, p: dustfall.proj.Projectil
     g.trails[idx].push(x_fp, y_fp)
     let cx = clamp_i32((x_fp >> 16).to_i32(), 0, W - 1)
     let cy = clamp_i32((y_fp >> 16).to_i32(), 0, H - 1)
-    g.resolve_impact(q.weapon, q.owner, cx, cy)
+    if q.kind == dustfall.proj.PK_LIQUID {
+        // A Cinder Flow droplet pooled and burned out: small burst, under the turn cap.
+        g.do_blast(q.weapon, q.owner, cx, cy)
+    } else {
+        g.resolve_impact(q.weapon, q.owner, cx, cy)
+    }
     if was_tunnel {
         // The tunnel itself can have undermined dirt far from the final blast:
         // re-check support around the middle of the tunnel path.
@@ -1101,14 +1166,405 @@ priv fn Game.step_roll(mut g: Game, idx: u64, p: dustfall.proj.Projectile, st: d
     g.trails[idx].push(q.x, q.y)
 }
 
+/// Surface row near `hint` (searches down from `hint - 8`): a cheap local surface
+/// lookup for rolling liquid so it does not scan from the sky every step.
+priv fn surface_near(terrain: dustfall.terrain.Terrain, x: i32, hint: i32) -> i32 {
+    if x < 0 || x >= W { return H }
+    let start = max_i32(0, min_i32(H - 1, hint - 8))
+    let y = start
+    while y < H {
+        if terrain.mask[(y * W + x).to_u64()] != 0 { return y }
+        y += 1
+    }
+    H
+}
+
+/// Cinder Flow liquid: rolls downhill along the terrain, pools when slow, then
+/// burns out (bursts) after the weapon's burn timer.
+priv fn Game.step_liquid(mut g: Game, idx: u64, p: dustfall.proj.Projectile, st: dustfall.weapons.Stats) {
+    let q = p
+    if !q.rolling {
+        if q.fuse > 0 { q.fuse -= 1 }
+        if q.fuse == 0 {
+            g.finish_projectile(idx, q, q.x, q.y)
+            return
+        }
+        g.projectiles[idx] = q
+        return
+    }
+    q.roll_steps += 1
+    let cx = (q.x >> 16).to_i32()
+    let cur_y0 = (q.y >> 16).to_i32()
+    let hl = surface_near(g.terrain, clamp_i32(cx - 4, 0, W - 1), cur_y0)
+    let hr = surface_near(g.terrain, clamp_i32(cx + 4, 0, W - 1), cur_y0)
+    let slope = hr - hl
+    let dir = q.roll_dir.to_i32()
+    let sp = q.roll_speed.to_i64()
+    let new_sp = if slope != 0 && ((slope > 0 && dir > 0) || (slope < 0 && dir < 0)) {
+        sp + (abs_i32(slope).to_i64() * LIQUID_SLOPE_ACCEL * FP) / DT
+    } else if slope == 0 {
+        sp - (LIQUID_FLAT_FRICTION * FP) / DT
+    } else {
+        sp - (LIQUID_UPHILL_FRICTION * FP) / DT
+    }
+    let cap = st.p3.to_i64() * FP
+    let sp2 = if new_sp > cap { cap } else { new_sp }
+    if sp2 < LIQUID_STOP_SPEED || q.roll_steps.to_u32() > st.p2.to_u32() {
+        q.rolling = false
+        q.roll_speed = 0
+        g.projectiles[idx] = q
+        return
+    }
+    q.roll_speed = sp2.to_i32()
+    let nx_fp = q.x + dir.to_i64() * (sp2 / DT)
+    let nx = (nx_fp >> 16).to_i32()
+    if nx < 2 || nx > W - 3 {
+        q.rolling = false
+        q.roll_speed = 0
+        g.projectiles[idx] = q
+        return
+    }
+    let cur_y = cur_y0
+    let ny = surface_near(g.terrain, nx, cur_y)
+    if ny >= H || cur_y - ny > 12 {
+        q.rolling = false
+        q.roll_speed = 0
+        g.projectiles[idx] = q
+        return
+    }
+    q.x = nx_fp
+    q.y = ny.to_i64() * FP + FP / 2
+    g.projectiles[idx] = q
+    g.trails[idx].push(q.x, q.y)
+}
+
+/// Cinder Flow parent shell impact: releases seeded liquid droplets around the point.
+priv fn Game.spawn_liquid_droplets(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
+    let st = dustfall.weapons.stats(weapon)
+    let cx = clamp_i32(x, 0, W - 1)
+    let cy = clamp_i32(y, 0, H - 1)
+    g.impact_x = cx
+    g.impact_y = cy
+    g.crater_px = 0
+    dustfall.fx.burst(mut g.rng, mut g.particles, cx, cy, st.color, st.sparks.to_u32())
+    g.push_flash(cx, cy, 16, st.color)
+    let count = st.p1
+    let k: i32 = 0
+    while k < count {
+        let spread = g.rng.range_i32(-st.p5, st.p5)
+        let sx = clamp_i32(cx + spread, 2, W - 3)
+        let sy = clamp_i32(g.terrain.surface_y(sx), 0, H - 1)
+        let hl = g.terrain.surface_y(clamp_i32(sx - 4, 0, W - 1))
+        let hr = g.terrain.surface_y(clamp_i32(sx + 4, 0, W - 1))
+        let dir: i32 = if hr > hl { 1 } else if hl > hr { -1 } else if g.rng.below(2) == 0 { 1 } else { -1 }
+        let sp0 = g.rng.range_i32(60, st.p3)
+        let fx = sx.to_i64() * FP + FP / 2
+        let fy = sy.to_i64() * FP + FP / 2
+        let idx = g.spawn_projectile(dustfall.proj.PK_LIQUID, weapon, owner, fx, fy, 0i64, 0i64, 0i64, false)
+        if idx >= 0 {
+            let iu = idx.to_u64()
+            let p = g.projectiles[iu]
+            p.rolling = true
+            p.roll_dir = dir.to_i8()
+            p.roll_speed = (sp0.to_i64() * FP).to_i32()
+            p.roll_steps = 0
+            g.projectiles[iu] = p
+        }
+        k += 1
+    }
+}
+
+/// Allocates a delayed effect in the first free slot. Returns false when the pool is full.
+priv fn Game.push_effect(
+    mut g: Game, kind: u8, weapon: u8, owner: u8, x: i32, y: i32, timer: u16, a: i32, b: i32,
+) -> bool {
+    let i = 0u64
+    while i < dustfall.proj.MAX_EFFECTS {
+        if !g.effects[i].active {
+            g.effects[i] = dustfall.proj.Effect { active: true, kind, weapon, owner, x, y, timer, a, b }
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+/// Moves tank `idx` horizontally toward `target_x` one pixel at a time, stopping
+/// before the field edge, the other tank, or solid dirt. Its row is left for the
+/// settle phase to drop/keep via support_y.
+priv fn Game.move_tank_horizontal(mut g: Game, idx: u64, target_x: i32) -> i32 {
+    let t = g.tanks[idx]
+    let other = g.tanks[1 - idx]
+    let clamped = clamp_i32(target_x, dustfall.tank.HALF_WIDTH, W - 1 - dustfall.tank.HALF_WIDTH)
+    if clamped == t.x { return t.x }
+    let step = if clamped > t.x { 1 } else { -1 }
+    let x = t.x
+    while x != clamped {
+        let nx = x + step
+        let sep_ok = abs_i32(nx - other.x) >= 2 * dustfall.tank.HALF_WIDTH + 1
+        if !sep_ok || !body_clear(g.terrain, nx, t.y) { break }
+        x = nx
+    }
+    g.tanks[idx].x = x
+    x
+}
+
+/// Shove impact: shared blast then pushes nearby tanks away from the blast.
+priv fn Game.shove_impact(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
+    let st = dustfall.weapons.stats(weapon)
+    let cx = clamp_i32(x, 0, W - 1)
+    let cy = clamp_i32(y, 0, H - 1)
+    g.do_blast(weapon, owner, cx, cy)
+    let range = st.p1
+    let k = 0u64
+    while k < 2 {
+        let t = g.tanks[k]
+        let d = dustfall.scoring.hitbox_distance(cx, cy, t)
+        if d < range {
+            let push = (st.p2 * (range - d)) / range
+            if push > 0 {
+                let dir = if t.x >= cx { 1 } else { -1 }
+                let target = clamp_i32(t.x + dir * push, dustfall.tank.HALF_WIDTH, W - 1 - dustfall.tank.HALF_WIDTH)
+                let _ = g.move_tank_horizontal(k, target)
+            }
+        }
+        k += 1
+    }
+}
+
+/// Points a vertical beam column `[cx-half, cx+half] x [top, bottom]` scores on tank `t`.
+priv fn column_points(t: dustfall.tank.Tank, cx: i32, half: i32, top: i32, bottom: i32, max_points: u32, radius: i32) -> u32 {
+    let tx0 = t.x - dustfall.tank.HALF_WIDTH
+    let tx1 = t.x + dustfall.tank.HALF_WIDTH
+    let bx0 = cx - half
+    let bx1 = cx + half
+    let dx = if tx1 < bx0 { bx0 - tx1 } else if tx0 > bx1 { tx0 - bx1 } else { 0 }
+    let ty0 = t.y - dustfall.tank.HEIGHT
+    let ty1 = t.y
+    let dy = if ty1 < top { top - ty1 } else if ty0 > bottom { ty0 - bottom } else { 0 }
+    let d = isqrt_i64((dx * dx + dy * dy).to_i64()).to_i32()
+    if radius <= 0 || d >= radius { return 0u32 }
+    (max_points * (radius - d).to_u32()) / radius.to_u32()
+}
+
+priv fn Game.award_beam(mut g: Game, weapon: u8, cx: i32, half: i32, top: i32, bottom: i32) {
+    let st = dustfall.weapons.stats(weapon)
+    let pts0 = column_points(g.tanks[0], cx, half, top, bottom, st.points.to_u32(), st.score_radius.to_i32())
+    let pts1 = column_points(g.tanks[1], cx, half, top, bottom, st.points.to_u32(), st.score_radius.to_i32())
+    if pts1 > 0 { g.award(0, pts1, 1, weapon) }
+    if pts0 > 0 { g.award(1, pts0, 0, weapon) }
+}
+
+/// Sky Lance strike: carves the vertical beam column and damages tanks in it.
+priv fn Game.beam_strike(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
+    let _ = owner
+    let st = dustfall.weapons.stats(weapon)
+    let cx = clamp_i32(x, 0, W - 1)
+    let cy = clamp_i32(y, 0, H - 1)
+    let half = st.p2
+    let top = max_i32(0, cy - st.p3)
+    let bottom = min_i32(H - 1, cy + st.p4)
+    let x0 = clamp_i32(cx - half, 0, W - 1)
+    let x1 = clamp_i32(cx + half, 0, W - 1)
+    let removed: u32 = 0
+    let yy = top
+    while yy <= bottom {
+        let xx = x0
+        while xx <= x1 {
+            let iu = (yy * W + xx).to_u64()
+            if g.terrain.mask[iu] != 0 {
+                g.terrain.mask[iu] = 0
+                removed += 1
+            }
+            xx += 1
+        }
+        yy += 1
+    }
+    g.impact_x = cx
+    g.impact_y = cy
+    g.crater_px = removed
+    g.last_blast = true
+    g.turn_had_blast = true
+    dustfall.fx.burst(mut g.rng, mut g.particles, cx, cy, st.color, st.sparks.to_u32())
+    g.push_flash(cx, cy, st.radius.to_i32(), st.color)
+    g.emit3(EVENT_EXPLODED, cx.to_u32(), cy.to_u32(), weapon.to_u32())
+    g.award_beam(weapon, cx, half, top, bottom)
+    let r = max_i32(half + 2, st.p4 + 2)
+    let n = dustfall.settle.detach_unsupported(mut g.terrain, mut g.work, mut g.dirt, cx, cy, r)
+    if n > 0 {
+        g.dirt_fell += n
+        g.emit3(EVENT_DIRT, n, 0u32, 0u32)
+    }
+}
+
+/// Arc Coil impact: small zap blast then lightning chains to nearby tanks.
+priv fn Game.arc_impact(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
+    let st = dustfall.weapons.stats(weapon)
+    let cx = clamp_i32(x, 0, W - 1)
+    let cy = clamp_i32(y, 0, H - 1)
+    g.do_blast_radius(weapon, owner, cx, cy, st.p4)
+    let hit = [false, false]
+    let cur_x = cx
+    let cur_y = cy
+    let links: i32 = 0
+    let range = st.p1
+    while links < st.p2 {
+        let best: i32 = -1
+        let best_d: i32 = range + 1
+        let k = 0u64
+        while k < 2 {
+            if !hit[k] {
+                let d = dustfall.scoring.hitbox_distance(cur_x, cur_y, g.tanks[k])
+                if d <= range && (best < 0 || d < best_d) {
+                    best = k.to_i32()
+                    best_d = d
+                }
+            }
+            k += 1
+        }
+        if best < 0 { break }
+        let ti = best.to_u64()
+        let tank = g.tanks[ti]
+        let dmg = (st.points.to_i32() * (range - best_d)) / range
+        if dmg > 0 {
+            let recipient = 1 - best
+            g.award(recipient.to_u8(), dmg.to_u32(), best.to_u8(), weapon)
+        }
+        let tx = tank.x
+        let ty = tank.y - dustfall.tank.HEIGHT / 2
+        let _ = g.push_effect(dustfall.proj.EK_CHAIN, weapon, owner, cur_x, cur_y, st.p3.to_u16(), tx, ty)
+        hit[ti] = true
+        cur_x = tx
+        cur_y = ty
+        links += 1
+    }
+}
+
+/// Meteor Call strike: seeded secondary meteors around the mark, then the main one.
+priv fn Game.meteor_strike(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
+    let st = dustfall.weapons.stats(weapon)
+    let cx = clamp_i32(x, 0, W - 1)
+    let cy = clamp_i32(y, 0, H - 1)
+    let count = st.p3
+    let strike_r = st.p2
+    let k: i32 = 1
+    while k < count {
+        let angle = g.rng.range_i32(0, 359)
+        let dist = g.rng.range_i32(0, strike_r)
+        let dx = ((dustfall.trig.cos_deg(angle) * dist.to_i64()) >> 16).to_i32()
+        let dy = ((dustfall.trig.sin_deg(angle) * dist.to_i64()) >> 16).to_i32()
+        let mx = clamp_i32(cx + dx, 0, W - 1)
+        let my = clamp_i32(cy + dy, 0, H - 1)
+        g.do_blast_radius(weapon, owner, mx, my, st.p4)
+        k += 1
+    }
+    g.do_blast(weapon, owner, cx, cy)
+}
+
+/// Vortex implosion: carves a small crater, pulls loose dirt and nearby tanks inward.
+priv fn Game.vortex_pull(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
+    let _ = owner
+    let st = dustfall.weapons.stats(weapon)
+    let cx = clamp_i32(x, 0, W - 1)
+    let cy = clamp_i32(y, 0, H - 1)
+    let removed = g.terrain.carve_circle(cx, cy, dustfall.weapons.VORTEX_CRATER_RADIUS)
+    g.impact_x = cx
+    g.impact_y = cy
+    g.crater_px = removed
+    g.last_blast = true
+    g.turn_had_blast = true
+    let n = dustfall.settle.detach_unsupported(mut g.terrain, mut g.work, mut g.dirt, cx, cy, st.radius.to_i32())
+    if n > 0 {
+        g.dirt_fell += n
+        g.emit3(EVENT_DIRT, n, 0u32, 0u32)
+    }
+    // Pull loose dirt cells within the dirt radius toward the centre.
+    let radius_dirt = st.p3
+    let max_pull = st.p2
+    let i = 0u64
+    while i < g.dirt.len() {
+        let c = g.dirt[i]
+        let dx = c.x - cx
+        let adx = if dx < 0 { -dx } else { dx }
+        if adx <= radius_dirt && adx > 0 {
+            let pull = min_i32(adx, max_pull)
+            let dir = if dx > 0 { -1 } else { 1 }
+            g.dirt[i] = dustfall.settle.DirtCell { x: c.x + dir * pull, y: c.y, vy: c.vy }
+        }
+        i += 1
+    }
+    // Pull nearby tanks toward the centre, stopping before dirt/other tank/edge.
+    let range = st.p1
+    let k = 0u64
+    while k < 2 {
+        let t = g.tanks[k]
+        let d = dustfall.scoring.hitbox_distance(cx, cy, t)
+        if d <= range {
+            let pull = (st.p2 * (range - d)) / range
+            if pull > 0 {
+                let dir: i32 = if cx > t.x { 1 } else if cx < t.x { -1 } else { 0 }
+                if dir != 0 {
+                    let target = clamp_i32(t.x + dir * pull, dustfall.tank.HALF_WIDTH, W - 1 - dustfall.tank.HALF_WIDTH)
+                    let _ = g.move_tank_horizontal(k, target)
+                }
+            }
+        }
+        k += 1
+    }
+    dustfall.fx.burst(mut g.rng, mut g.particles, cx, cy, st.color, st.sparks.to_u32())
+    g.push_flash(cx, cy, st.radius.to_i32(), st.color)
+    g.emit3(EVENT_EXPLODED, cx.to_u32(), cy.to_u32(), weapon.to_u32())
+    g.award_blast(weapon, cx, cy)
+}
+
 /// Resolves a weapon impact. Blasts (including a Mole's final burst) use the shared
-/// blast; terrain weapons dispatch on their op code (`st.p1`).
+/// blast; every other behaviour dispatches on its tag (and terrain op `st.p1`).
 pub fn Game.resolve_impact(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
     let st = dustfall.weapons.stats(weapon)
-    if st.behaviour == dustfall.weapons.BEH_TERRAIN {
-        g.terrain_op(weapon, owner, x, y)
-    } else {
-        g.do_blast(weapon, owner, x, y)
+    match st.behaviour {
+        dustfall.weapons.BEH_TERRAIN => g.terrain_op(weapon, owner, x, y),
+        dustfall.weapons.BEH_LIQUID => g.spawn_liquid_droplets(weapon, owner, x, y),
+        dustfall.weapons.BEH_BEAM => {
+            let cx = clamp_i32(x, 0, W - 1)
+            let cy = clamp_i32(y, 0, H - 1)
+            g.impact_x = cx
+            g.impact_y = cy
+            g.crater_px = 0
+            if !g.push_effect(dustfall.proj.EK_BEAM, weapon, owner, cx, cy, st.p1.to_u16(), 0, 0) {
+                g.beam_strike(weapon, owner, cx, cy)
+            }
+        }
+        dustfall.weapons.BEH_CHAIN => g.arc_impact(weapon, owner, x, y),
+        dustfall.weapons.BEH_KNOCKBACK => g.shove_impact(weapon, owner, x, y),
+        dustfall.weapons.BEH_VORTEX => {
+            let cx = clamp_i32(x, 0, W - 1)
+            let cy = clamp_i32(y, 0, H - 1)
+            g.impact_x = cx
+            g.impact_y = cy
+            g.crater_px = 0
+            if !g.push_effect(dustfall.proj.EK_VORTEX, weapon, owner, cx, cy, st.p4.to_u16(), 0, 0) {
+                g.vortex_pull(weapon, owner, cx, cy)
+            }
+        }
+        dustfall.weapons.BEH_ECHO => {
+            let cx = clamp_i32(x, 0, W - 1)
+            let cy = clamp_i32(y, 0, H - 1)
+            g.do_blast(weapon, owner, cx, cy)
+            if !g.push_effect(dustfall.proj.EK_ECHO, weapon, owner, cx, cy, st.p1.to_u16(), 0, 0) {
+                g.do_blast(weapon, owner, cx, cy)
+            }
+        }
+        dustfall.weapons.BEH_METEOR => {
+            let cx = clamp_i32(x, 0, W - 1)
+            let cy = clamp_i32(y, 0, H - 1)
+            g.impact_x = cx
+            g.impact_y = cy
+            g.crater_px = 0
+            if !g.push_effect(dustfall.proj.EK_METEOR, weapon, owner, cx, cy, st.p1.to_u16(), 0, 0) {
+                g.meteor_strike(weapon, owner, cx, cy)
+            }
+        }
+        _ => g.do_blast(weapon, owner, x, y),
     }
 }
 
@@ -1250,11 +1706,16 @@ priv fn pillar_hits_tank(g: Game, cx: i32, half: i32, top: i32, bottom: i32) -> 
 /// The shared blast: crater, flash, sparks, score (capped per weapon per turn),
 /// and detaching unsupported dirt near the crater.
 pub fn Game.do_blast(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
+    let radius = dustfall.weapons.stats(weapon).radius.to_i32()
+    g.do_blast_radius(weapon, owner, x, y, radius)
+}
+
+/// Like `do_blast`, with an explicit crater radius (used by secondary meteors).
+priv fn Game.do_blast_radius(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32, radius: i32) {
     let _ = owner
     let st = dustfall.weapons.stats(weapon)
     let cx = clamp_i32(x, 0, W - 1)
     let cy = clamp_i32(y, 0, H - 1)
-    let radius = st.radius.to_i32()
     let removed = g.terrain.carve_circle(cx, cy, radius)
     g.impact_x = cx
     g.impact_y = cy
@@ -1296,15 +1757,20 @@ priv fn Game.award(mut g: Game, recipient: u8, pts: u32, victim: u8, weapon: u8)
     g.emit3(EVENT_TANK_HIT, victim.to_u32(), award, recipient.to_u32())
 }
 
-/// Test/debug helper: resolves `weapon`'s impact at (x, y) and starts the settle phase.
+/// Test/debug helper: resolves `weapon`'s impact at (x, y); delayed effects and
+/// sub-projectiles run through InFlight, immediate impacts start Settling.
 pub fn Game.test_impact(mut g: Game, weapon: u8, x: i32, y: i32) {
     g.turn_had_blast = true
     g.resolve_impact(weapon, g.turn, x, y)
     if g.phase == .Aiming {
-        g.phase = .Settling
-        g.blast_steps = 0
-        g.blast_target = dustfall.field.BLAST_STEPS
-        g.settle_stage = 0
+        if g.any_active() {
+            g.phase = .InFlight
+        } else {
+            g.phase = .Settling
+            g.blast_steps = 0
+            g.blast_target = dustfall.field.BLAST_STEPS
+            g.settle_stage = 0
+        }
     }
 }
 

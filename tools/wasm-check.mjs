@@ -110,6 +110,17 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
     && s10.beh === 6 && s10.points === 20 && s10.cap === 20 && s10.radius === 46 && s10.score === 36
     && s11.beh === 6 && s11.points === 20 && s11.cap === 20 && s11.radius === 28 && s11.score === 32,
     JSON.stringify({ s8, s9, s10, s11 }));
+  const s12 = statsOf(12), s13 = statsOf(13), s14 = statsOf(14), s15 = statsOf(15);
+  const s16 = statsOf(16), s17 = statsOf(17), s18 = statsOf(18), s19 = statsOf(19);
+  check('Batch C weapon stats: Cinder/Sky/Arc/Seeker/Shove/Vortex/Echo/Meteor numbers', s12.beh === 7 && s12.points === 25 && s12.cap === 100
+    && s13.beh === 8 && s13.points === 90 && s13.cap === 90
+    && s14.beh === 9 && s14.points === 70 && s14.cap === 100
+    && s15.beh === 10 && s15.points === 75 && s15.cap === 75
+    && s16.beh === 11 && s16.points === 45 && s16.cap === 45
+    && s17.beh === 12 && s17.points === 65 && s17.cap === 65
+    && s18.beh === 13 && s18.points === 70 && s18.cap === 140
+    && s19.beh === 14 && s19.points === 100 && s19.cap === 100,
+    JSON.stringify({ s12, s13, s14, s15, s16, s17, s18, s19 }));
 }
 
 // 3. Seeded match start: same seed -> same terrain, wind and dealt weapons.
@@ -374,6 +385,124 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   e.df_free(h);
 }
 
+// 9d. Batch C energy/control/special weapons: canonical shots match the VM fingerprints.
+{
+  const ci = weaponShot(12, 60);
+  const ciEx = ci.ev.filter(x => x.code === 2);
+  check('Cinder Flow fingerprint: 10 droplets burst, hash 0x9D14EB754C6F501B', ci.steps === 399 && ci.maxProj === 10 && ci.hash === 0x9D14EB754C6F501Bn && ciEx.length === 10 && ciEx.every(x => x.c === 12) && ci.hud.scores[0] === 0, `steps ${ci.steps}, maxProj ${ci.maxProj}, blasts ${ciEx.length}, hash ${hex(ci.hash)}`);
+  const sk = weaponShot(13, 60);
+  check('Sky Lance fingerprint: beam at (634,450), 725 px slot, hash 0x6B255F5372F23898', sk.steps === 284 && sk.dbg.x === 634 && sk.dbg.y === 450 && sk.dbg.crater === 725 && sk.hash === 0x6B255F5372F23898n && JSON.stringify(explodedCodes(sk.ev)) === '[13]', `steps ${sk.steps}, crater ${sk.dbg.crater}, hash ${hex(sk.hash)}`);
+  const ar = weaponShot(14, 60);
+  check('Arc Coil fingerprint: chains 25 to target at 800, hash 0xFF322CDEB3BC3480', ar.steps === 214 && ar.dbg.crater === 169 && JSON.stringify(ar.hud.scores) === '[25,0]' && ar.hash === 0xFF322CDEB3BC3480n && JSON.stringify(explodedCodes(ar.ev)) === '[14]', `steps ${ar.steps}, scores ${ar.hud.scores}, hash ${hex(ar.hash)}`);
+  const se = weaponShot(15, 60);
+  check('Seeker fingerprint: homes from 634 to (734,450), 19 pts, hash 0xED85594D87D6B558', se.steps === 200 && se.dbg.x === 734 && se.dbg.y === 450 && se.dbg.crater === 1255 && JSON.stringify(se.hud.scores) === '[19,0]' && se.hash === 0xED85594D87D6B558n && JSON.stringify(explodedCodes(se.ev)) === '[15]', `steps ${se.steps}, impact (${se.dbg.x},${se.dbg.y}), hash ${hex(se.hash)}`);
+  const sh = weaponShot(16, 60);
+  check('Shove fingerprint: blast at (634,450), 2063 px, hash 0x2F515838C0290CA8', sh.steps === 204 && sh.dbg.x === 634 && sh.dbg.y === 450 && sh.dbg.crater === 2063 && sh.hash === 0x2F515838C0290CA8n && JSON.stringify(explodedCodes(sh.ev)) === '[16]', `crater ${sh.dbg.crater}, hash ${hex(sh.hash)}`);
+  const vo = weaponShot(17, 60);
+  check('Vortex fingerprint: implodes at (634,450), 415 px, hash 0x4C67CCE5EFAA38E8', vo.steps === 228 && vo.dbg.x === 634 && vo.dbg.y === 450 && vo.dbg.crater === 415 && vo.hash === 0x4C67CCE5EFAA38E8n && JSON.stringify(explodedCodes(vo.ev)) === '[17]', `steps ${vo.steps}, hash ${hex(vo.hash)}`);
+  const ec = weaponShot(18, 60);
+  check('Echo fingerprint: two blasts at (634,450), hash 0x072C9FC9F48A08C8', ec.steps === 234 && ec.dbg.x === 634 && ec.dbg.y === 450 && ec.hash === 0x072C9FC9F48A08C8n && JSON.stringify(explodedCodes(ec.ev)) === '[18,18]', `steps ${ec.steps}, hash ${hex(ec.hash)}`);
+  const me = weaponShot(19, 60);
+  const meEx = me.ev.filter(x => x.code === 2);
+  check('Meteor Call fingerprint: 5 seeded meteors, main at (634,450), hash 0x620739308D339B30', me.steps === 324 && me.dbg.x === 634 && me.dbg.y === 450 && me.dbg.crater === 4403 && me.hash === 0x620739308D339B30n && meEx.length === 5 && meEx.every(x => x.c === 19), `steps ${me.steps}, blasts ${meEx.length}, hash ${hex(me.hash)}`);
+}
+
+// 9e. Batch C edge rules through the ABI (delays, caps, pushes/pulls, blocked barrels).
+{
+  const h = e.df_new(1n);
+  // Sky Lance: 80-step delay, then 90 damage.
+  e.df_test_setup(h, 13, 200, 700, 45, 60, 0);
+  e.df_test_impact(h, 13, 700, 450);
+  const skyPre = hudOf(h).scores[0];
+  advance(h, 79); const sky79 = hudOf(h).scores[0];
+  advance(h, 1); const sky80 = hudOf(h).scores[0];
+  stepUntilTurnEnd(h);
+  check('Sky Lance: no damage during 80-step warning, 90 on strike (Wasm)', skyPre === 0 && sky79 === 0 && sky80 === 90 && hudOf(h).scores[1] === 0 && debugOf(h).fx === 0, `${skyPre}/${sky79}/${sky80}`);
+  // Echo: 70 now, 70 after 30 steps, cap 140.
+  e.df_test_setup(h, 18, 200, 700, 45, 60, 0);
+  e.df_test_impact(h, 18, 700, 450);
+  const echo0 = hudOf(h).scores[0];
+  advance(h, 29); const echo29 = hudOf(h).scores[0];
+  advance(h, 1); const echo30 = hudOf(h).scores[0];
+  stepUntilTurnEnd(h);
+  const echoEv = drain(h);
+  check('Echo: 70 now + 70 after 30 steps = 140 cap (Wasm)', echo0 === 70 && echo29 === 70 && echo30 === 140 && hudOf(h).scores[1] === 0 && echoEv.filter(x => x.code === 2).length === 2 && echoEv.filter(x => x.code === 4).length === 2, `${echo0}/${echo29}/${echo30}`);
+  // Vortex: 24-step delay, 65 damage.
+  e.df_test_setup(h, 17, 200, 700, 45, 60, 0);
+  e.df_test_impact(h, 17, 700, 450);
+  const vor0 = hudOf(h).scores[0];
+  advance(h, 23); const vor23 = hudOf(h).scores[0];
+  advance(h, 1); const vor24 = hudOf(h).scores[0];
+  stepUntilTurnEnd(h);
+  check('Vortex: 24-step delay, 65 damage (Wasm)', vor0 === 0 && vor23 === 0 && vor24 === 65 && hudOf(h).scores[1] === 0, `${vor0}/${vor23}/${vor24}`);
+  // Meteor Call: 120-step delay, 5 seeded meteors, cap 100.
+  e.df_test_setup(h, 19, 200, 700, 45, 60, 0);
+  e.df_test_impact(h, 19, 700, 450);
+  const met0 = hudOf(h).scores[0];
+  advance(h, 119); const met119 = hudOf(h).scores[0];
+  advance(h, 1); const met120 = hudOf(h).scores[0];
+  stepUntilTurnEnd(h);
+  const metEv = drain(h);
+  const metHits = metEv.filter(x => x.code === 4);
+  const metHitSum = metHits.reduce((s, x) => s + x.b, 0);
+  check('Meteor Call: 120-step mark, 5 meteors, total damage capped at 100 (Wasm)', met0 === 0 && met119 === 0 && met120 === 100 && hudOf(h).scores[1] === 0 && metEv.filter(x => x.code === 2).length === 5 && metHits.length >= 1 && metHitSum === 100, `${met0}/${met119}/${met120}, hits ${metHitSum}`);
+  // Arc Coil direct hit: 70 + 70 capped at 100.
+  e.df_test_setup(h, 14, 200, 700, 45, 60, 0);
+  e.df_test_impact(h, 14, 700, 450);
+  stepUntilTurnEnd(h);
+  const arcEv = drain(h);
+  check('Arc Coil direct hit: 70 zap + 70 link capped at 100 (Wasm)', hudOf(h).scores[0] === 100 && hudOf(h).scores[1] === 0 && arcEv.filter(x => x.code === 4).length === 2, JSON.stringify(hudOf(h).scores));
+  // Shove: 32 pts and pushes tank 700 -> 736; stops before a wall at 740..745.
+  e.df_test_setup(h, 16, 200, 700, 45, 60, 0);
+  e.df_test_impact(h, 16, 660, 450);
+  stepUntilTurnEnd(h);
+  const shT = tankOf(h, 1), shS = hudOf(h).scores[0];
+  e.df_test_setup(h, 16, 200, 700, 45, 60, 0);
+  e.df_test_fill(h, 740, 380, 745, 449, true);
+  e.df_test_impact(h, 16, 660, 450);
+  stepUntilTurnEnd(h);
+  const shWall = tankOf(h, 1);
+  check('Shove: pushes 36 px, scores 32, stops before solid dirt wall (Wasm)', shT.x === 736 && shT.y === 450 && shS === 32 && shWall.x === 713, `${shT.x} pts ${shS}, wall stop ${shWall.x}`);
+  // Vortex: pulls tank toward center, stops before wall; close tanks never overlap.
+  e.df_test_setup(h, 17, 200, 700, 45, 60, 0);
+  e.df_test_fill(h, 655, 380, 660, 449, true);
+  e.df_test_impact(h, 17, 600, 450);
+  stepUntilTurnEnd(h);
+  const voWall = tankOf(h, 1);
+  e.df_test_setup(h, 17, 200, 700, 45, 60, 0);
+  e.df_test_tank(h, 0, 440, 450, 45, 60);
+  e.df_test_tank(h, 1, 500, 450, 135, 70);
+  e.df_test_impact(h, 17, 470, 450);
+  stepUntilTurnEnd(h);
+  const vo0 = tankOf(h, 0), vo1 = tankOf(h, 1);
+  check('Vortex: stops before dirt wall; two close tanks pulled without overlap (Wasm)', voWall.x === 687 && vo0.x === 447 && vo1.x === 500 && vo1.x - vo0.x >= 53, `wall ${voWall.x}, pair ${vo0.x}/${vo1.x}`);
+  // Seeker fired backwards misses and ends cleanly.
+  e.df_test_setup(h, 15, 200, 800, 160, 60, 0);
+  e.df_input(h, 5, true);
+  const seSteps = stepUntilTurnEnd(h);
+  const seEv = drain(h);
+  check('Seeker fired backwards misses (no blast) and the turn ends (Wasm)', seSteps < 200 && hudOf(h).scores[0] === 0 && seEv.filter(x => x.code === 2).length === 0 && debugOf(h).proj === 0, `steps ${seSteps}`);
+
+  // Blocked barrel for every one of the 20 weapons: one plain blast, owner hurt, no leftovers.
+  let blockedOk = true;
+  const blockedBad = [];
+  for (let w = 0; w < 20; w++) {
+    e.df_test_setup(h, w, 200, 800, 45, 60, 0);
+    const warnBefore = hudOf(h).barrelBlocked;
+    e.df_input(h, 15, true); // bury shooter
+    const warn = hudOf(h).barrelBlocked;
+    e.df_input(h, 5, true);
+    const steps = stepUntilTurnEnd(h);
+    const ev = drain(h);
+    const hu = hudOf(h);
+    const d = debugOf(h);
+    const ok = !warnBefore && warn && steps < 400 && hu.phase === 0 && hu.turn === 0 && hu.scores[0] === 0 && hu.scores[1] > 0 && d.proj === 0 && d.fx === 0 && ev.filter(x => x.code === 2).length === 1 && ev.filter(x => x.code === 2)[0].c === w;
+    if (!ok) { blockedOk = false; blockedBad.push({ w, steps, scores: hu.scores, exploded: ev.filter(x => x.code === 2) }); }
+  }
+  check('blocked barrel is one plain blast for all 20 weapons (Wasm)', blockedOk, blockedBad.length ? JSON.stringify(blockedBad) : 'all 20 ok');
+  e.df_free(h);
+}
+
 // 10. Tumbler on a slope: rolls downhill then bursts (Wasm = VM).
 {
   const h = e.df_new(42n);
@@ -445,6 +574,39 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   const first = fireShot(h);
   check('a shot can be fired after Rematch', first.ok && hudOf(h).turn === 1, `settled in ${first.steps} steps`);
   e.df_free(h);
+}
+
+// 12b. Full 10-volley match using every one of the 20 weapons (fixed seed 777).
+{
+  const runMatch = seed => {
+    const h = e.df_new(seed);
+    const fired = [];
+    let steps = 0, ok = true;
+    for (let si = 0; si < 20; si++) {
+      if (hudOf(h).phase !== 0 || hudOf(h).turn !== si % 2) { ok = false; break; }
+      if (!e.df_input(h, 5, true)) { ok = false; break; }
+      let ended = false, n = 0;
+      while (!ended && n < 15000) {
+        e.df_step(h, 1); n++; steps++;
+        const ph = hudOf(h).phase;
+        if (ph === 0 || ph === 3) ended = true;
+      }
+      const ev = drain(h);
+      for (const x of ev) if (x.code === 1) fired.push((x.c >> 8) & 0xFF);
+      if (!ended) { ok = false; break; }
+    }
+    const hud = hudOf(h), hash = u64(e.df_terrain_hash(h));
+    const dbg = debugOf(h);
+    e.df_free(h);
+    return { ok, hud, hash, fired, steps, dbg };
+  };
+  const a = runMatch(777n), b = runMatch(777n);
+  const distinct = new Set(a.fired).size;
+  check('full 10-volley match with all 20 weapons ends in Results, deterministic (seed 777)', a.ok && b.ok && a.hud.phase === 3 && a.hud.volley === 10
+    && a.fired.length === 20 && distinct === 20
+    && a.hud.scores[0] === b.hud.scores[0] && a.hud.scores[1] === b.hud.scores[1] && a.hud.winner === b.hud.winner && a.hash === b.hash
+    && a.steps < 15000 && a.dbg.proj === 0 && a.dbg.fx === 0,
+    `winner ${a.hud.winner}, scores ${a.hud.scores[0]}:${a.hud.scores[1]}, ${distinct}/20 weapons, ${a.steps} steps, hash ${hex(a.hash)}`);
 }
 
 // 13. Renderer: full RGBA frame, sky pixel, blast frame, timing.

@@ -7,16 +7,16 @@
 ///   FLARE   p1 count, p2 spread (px/s), p3 min vy (px/s), p4 max vy (px/s), p5 fuse (steps)
 ///   BOUNCE  p1 bounces, p2 restitution %, p3 min speed to keep bouncing (px/s)
 ///   ROLL    p1 max roll steps, p2 stop slope (px over 8 px), p3 speed cap (px/s), p4 accel per slope px
-///   TUNNEL  p1 tunnel radius (px), p2 tunnel length (px), p3 speed kept %   [Batch B]
-///   TERRAIN p1 op (0 scoop, 1 mud, 2 pillar), p2 width, p3 height           [Batch B]
-///   LIQUID  p1 droplets, p2 max roll steps, p3 speed cap                    [Batch C]
-///   BEAM    p1 delay steps, p2 beam half width, p3 beam length              [Batch C]
-///   CHAIN   p1 chain range (px), p2 max links                               [Batch C]
-///   HOMING  p1 steer accel (px/s^2), p2 steer steps                         [Batch C]
-///   KNOCKBACK p1 push radius (px), p2 push distance (px)                    [Batch C]
-///   VORTEX  p1 pull radius (px), p2 tank pull (px), p3 dirt radius (px)     [Batch C]
-///   ECHO    p1 delay steps                                                  [Batch C]
-///   METEOR  p1 delay steps, p2 strike radius (px)                           [Batch C]
+///   TUNNEL  p1 tunnel radius (px), p2 tunnel length (px), p3 speed kept %
+///   TERRAIN p1 op (0 scoop, 1 mud, 2 pillar), p2 width, p3 height
+///   LIQUID  p1 droplets, p2 max roll steps, p3 speed cap (px/s), p4 burn steps, p5 spread (px)
+///   BEAM    p1 delay steps, p2 beam half width, p3 beam length, p4 carve depth below impact
+///   CHAIN   p1 chain range (px), p2 max links, p3 arc fx steps, p4 impact zap radius
+///   HOMING  p1 steer accel (px/s^2), p2 steer steps, p3 max turn (deg/s), p4 max speed (px/s)
+///   KNOCKBACK p1 push radius (px), p2 push distance (px)
+///   VORTEX  p1 pull radius (px), p2 tank pull (px), p3 dirt radius (px), p4 delay steps
+///   ECHO    p1 delay steps
+///   METEOR  p1 delay steps, p2 strike radius (px), p3 meteor count, p4 minor meteor radius
 namespace dustfall.weapons
 
 pub const WEAPON_COUNT: u32 = 20
@@ -71,6 +71,76 @@ pub const SPIRE_SCORE_RADIUS: u16 = 32
 pub const SPIRE_PILLAR_W: i32 = 30
 pub const SPIRE_PILLAR_H: i32 = 96
 
+// Batch C (energy/control/special) tuning as named data.
+pub const CINDER_POINTS: u16 = 25
+pub const CINDER_CAP: u16 = 100
+pub const CINDER_RADIUS: u16 = 14
+pub const CINDER_SCORE_RADIUS: u16 = 30
+pub const CINDER_DROPLETS: i32 = 10
+pub const CINDER_ROLL_STEPS: i32 = 160
+pub const CINDER_SPEED_CAP: i32 = 140
+pub const CINDER_BURN_STEPS: i32 = 36
+pub const CINDER_SPREAD: i32 = 26
+
+pub const SKY_LANCE_POINTS: u16 = 90
+pub const SKY_LANCE_CAP: u16 = 90
+pub const SKY_LANCE_RADIUS: u16 = 26
+pub const SKY_LANCE_SCORE_RADIUS: u16 = 50
+pub const SKY_LANCE_DELAY: i32 = 80
+pub const SKY_LANCE_HALF_W: i32 = 14
+pub const SKY_LANCE_LEN: i32 = 420
+pub const SKY_LANCE_DEPTH: i32 = 24
+
+pub const ARC_COIL_POINTS: u16 = 70
+pub const ARC_COIL_CAP: u16 = 100
+pub const ARC_COIL_RADIUS: u16 = 20
+pub const ARC_COIL_SCORE_RADIUS: u16 = 44
+pub const ARC_COIL_RANGE: i32 = 220
+pub const ARC_COIL_MAX_LINKS: i32 = 3
+pub const ARC_COIL_ZAP_RADIUS: i32 = 10
+pub const ARC_COIL_FX_STEPS: i32 = 10
+
+pub const SEEKER_POINTS: u16 = 75
+pub const SEEKER_CAP: u16 = 75
+pub const SEEKER_RADIUS: u16 = 28
+pub const SEEKER_SCORE_RADIUS: u16 = 54
+pub const SEEKER_ACCEL: i32 = 220
+pub const SEEKER_STEER_STEPS: i32 = 240
+pub const SEEKER_TURN_DEG: i32 = 55
+pub const SEEKER_MAX_SPEED: i32 = 520
+
+pub const SHOVE_POINTS: u16 = 45
+pub const SHOVE_CAP: u16 = 45
+pub const SHOVE_RADIUS: u16 = 36
+pub const SHOVE_SCORE_RADIUS: u16 = 50
+pub const SHOVE_PUSH_RADIUS: i32 = 160
+pub const SHOVE_PUSH_DIST: i32 = 40
+
+pub const VORTEX_POINTS: u16 = 65
+pub const VORTEX_CAP: u16 = 65
+pub const VORTEX_RADIUS: u16 = 44
+pub const VORTEX_SCORE_RADIUS: u16 = 60
+pub const VORTEX_PULL_RADIUS: i32 = 170
+pub const VORTEX_TANK_PULL: i32 = 36
+pub const VORTEX_DIRT_RADIUS: i32 = 80
+pub const VORTEX_DELAY: i32 = 24
+pub const VORTEX_CRATER_RADIUS: i32 = 16
+
+pub const ECHO_POINTS: u16 = 70
+pub const ECHO_CAP: u16 = 140
+pub const ECHO_RADIUS: u16 = 32
+pub const ECHO_SCORE_RADIUS: u16 = 56
+pub const ECHO_DELAY: i32 = 30
+
+pub const METEOR_POINTS: u16 = 100
+pub const METEOR_CAP: u16 = 100
+pub const METEOR_RADIUS: u16 = 58
+pub const METEOR_SCORE_RADIUS: u16 = 80
+pub const METEOR_DELAY: i32 = 120
+pub const METEOR_STRIKE_RADIUS: i32 = 26
+pub const METEOR_COUNT: i32 = 5
+pub const METEOR_MINOR_RADIUS: i32 = 16
+
 // Weapon ids (also the colour ids in dustfall.palette and the sound ids in web/audio.js).
 pub const W_THUMPER: u8 = 0
 pub const W_BIG_ANVIL: u8 = 1
@@ -119,8 +189,7 @@ pub struct Stats {
     pub p6: i32
 }
 
-/// Weapon table. Weapons from later batches currently run as plain blasts with their
-/// own numbers, colours and sounds until their behaviour handler lands.
+/// Weapon table. All 20 weapons dispatch on their behaviour tag in `sim.blood`.
 pub fn stats(id: u8) -> Stats {
     match id {
         0 => Stats { points: 100, cap: 100, radius: 34, score_radius: 60, color: 0, sound: 0, sparks: 64, behaviour: BEH_BLAST, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },        // Thumper
@@ -135,14 +204,14 @@ pub fn stats(id: u8) -> Stats {
         9 => Stats { points: SCOOP_POINTS, cap: SCOOP_CAP, radius: SCOOP_RADIUS, score_radius: SCOOP_SCORE_RADIUS, color: 9, sound: 9, sparks: 48, behaviour: BEH_TERRAIN, p1: 0, p2: SCOOP_BOWL_W, p3: SCOOP_BOWL_DEPTH, p4: 0, p5: 0, p6: 0 },        // Scoop (op 0: bowl)
         10 => Stats { points: MUDSLINGER_POINTS, cap: MUDSLINGER_CAP, radius: MUDSLINGER_RADIUS, score_radius: MUDSLINGER_SCORE_RADIUS, color: 10, sound: 10, sparks: 56, behaviour: BEH_TERRAIN, p1: 1, p2: MUDSLINGER_MOUND_W, p3: MUDSLINGER_MOUND_H, p4: 0, p5: 0, p6: 0 }, // Mudslinger (op 1: mound)
         11 => Stats { points: SPIRE_POINTS, cap: SPIRE_CAP, radius: SPIRE_RADIUS, score_radius: SPIRE_SCORE_RADIUS, color: 11, sound: 11, sparks: 44, behaviour: BEH_TERRAIN, p1: 2, p2: SPIRE_PILLAR_W, p3: SPIRE_PILLAR_H, p4: 0, p5: 0, p6: 0 },       // Spire (op 2: pillar)
-        12 => Stats { points: 25, cap: 100, radius: 14, score_radius: 30, color: 12, sound: 12, sparks: 12, behaviour: BEH_LIQUID, p1: 10, p2: 160, p3: 140, p4: 0, p5: 0, p6: 0 },    // Cinder Flow (placeholder until Batch C)
-        13 => Stats { points: 90, cap: 90, radius: 26, score_radius: 50, color: 13, sound: 13, sparks: 64, behaviour: BEH_BEAM, p1: 80, p2: 14, p3: 420, p4: 0, p5: 0, p6: 0 },      // Sky Lance (placeholder)
-        14 => Stats { points: 70, cap: 100, radius: 20, score_radius: 44, color: 14, sound: 14, sparks: 48, behaviour: BEH_CHAIN, p1: 220, p2: 3, p3: 0, p4: 0, p5: 0, p6: 0 },      // Arc Coil (placeholder)
-        15 => Stats { points: 75, cap: 75, radius: 28, score_radius: 54, color: 15, sound: 15, sparks: 48, behaviour: BEH_HOMING, p1: 220, p2: 240, p3: 0, p4: 0, p5: 0, p6: 0 },   // Seeker (placeholder)
-        16 => Stats { points: 60, cap: 60, radius: 40, score_radius: 60, color: 16, sound: 16, sparks: 56, behaviour: BEH_KNOCKBACK, p1: 160, p2: 40, p3: 0, p4: 0, p5: 0, p6: 0 }, // Shove (placeholder)
-        17 => Stats { points: 65, cap: 65, radius: 44, score_radius: 60, color: 17, sound: 17, sparks: 56, behaviour: BEH_VORTEX, p1: 170, p2: 36, p3: 80, p4: 0, p5: 0, p6: 0 },    // Vortex (placeholder)
-        18 => Stats { points: 70, cap: 140, radius: 32, score_radius: 56, color: 18, sound: 18, sparks: 56, behaviour: BEH_ECHO, p1: 30, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },      // Echo (placeholder)
-        19 => Stats { points: 100, cap: 100, radius: 58, score_radius: 80, color: 19, sound: 19, sparks: 72, behaviour: BEH_METEOR, p1: 120, p2: 26, p3: 0, p4: 0, p5: 0, p6: 0 },  // Meteor Call (placeholder)
+        12 => Stats { points: CINDER_POINTS, cap: CINDER_CAP, radius: CINDER_RADIUS, score_radius: CINDER_SCORE_RADIUS, color: 12, sound: 12, sparks: 12, behaviour: BEH_LIQUID, p1: CINDER_DROPLETS, p2: CINDER_ROLL_STEPS, p3: CINDER_SPEED_CAP, p4: CINDER_BURN_STEPS, p5: CINDER_SPREAD, p6: 0 }, // Cinder Flow
+        13 => Stats { points: SKY_LANCE_POINTS, cap: SKY_LANCE_CAP, radius: SKY_LANCE_RADIUS, score_radius: SKY_LANCE_SCORE_RADIUS, color: 13, sound: 13, sparks: 64, behaviour: BEH_BEAM, p1: SKY_LANCE_DELAY, p2: SKY_LANCE_HALF_W, p3: SKY_LANCE_LEN, p4: SKY_LANCE_DEPTH, p5: 0, p6: 0 }, // Sky Lance
+        14 => Stats { points: ARC_COIL_POINTS, cap: ARC_COIL_CAP, radius: ARC_COIL_RADIUS, score_radius: ARC_COIL_SCORE_RADIUS, color: 14, sound: 14, sparks: 48, behaviour: BEH_CHAIN, p1: ARC_COIL_RANGE, p2: ARC_COIL_MAX_LINKS, p3: ARC_COIL_FX_STEPS, p4: ARC_COIL_ZAP_RADIUS, p5: 0, p6: 0 }, // Arc Coil
+        15 => Stats { points: SEEKER_POINTS, cap: SEEKER_CAP, radius: SEEKER_RADIUS, score_radius: SEEKER_SCORE_RADIUS, color: 15, sound: 15, sparks: 48, behaviour: BEH_HOMING, p1: SEEKER_ACCEL, p2: SEEKER_STEER_STEPS, p3: SEEKER_TURN_DEG, p4: SEEKER_MAX_SPEED, p5: 0, p6: 0 }, // Seeker
+        16 => Stats { points: SHOVE_POINTS, cap: SHOVE_CAP, radius: SHOVE_RADIUS, score_radius: SHOVE_SCORE_RADIUS, color: 16, sound: 16, sparks: 56, behaviour: BEH_KNOCKBACK, p1: SHOVE_PUSH_RADIUS, p2: SHOVE_PUSH_DIST, p3: 0, p4: 0, p5: 0, p6: 0 }, // Shove
+        17 => Stats { points: VORTEX_POINTS, cap: VORTEX_CAP, radius: VORTEX_RADIUS, score_radius: VORTEX_SCORE_RADIUS, color: 17, sound: 17, sparks: 56, behaviour: BEH_VORTEX, p1: VORTEX_PULL_RADIUS, p2: VORTEX_TANK_PULL, p3: VORTEX_DIRT_RADIUS, p4: VORTEX_DELAY, p5: 0, p6: 0 }, // Vortex
+        18 => Stats { points: ECHO_POINTS, cap: ECHO_CAP, radius: ECHO_RADIUS, score_radius: ECHO_SCORE_RADIUS, color: 18, sound: 18, sparks: 56, behaviour: BEH_ECHO, p1: ECHO_DELAY, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 }, // Echo
+        19 => Stats { points: METEOR_POINTS, cap: METEOR_CAP, radius: METEOR_RADIUS, score_radius: METEOR_SCORE_RADIUS, color: 19, sound: 19, sparks: 72, behaviour: BEH_METEOR, p1: METEOR_DELAY, p2: METEOR_STRIKE_RADIUS, p3: METEOR_COUNT, p4: METEOR_MINOR_RADIUS, p5: 0, p6: 0 }, // Meteor Call
         _ => Stats { points: 0, cap: 0, radius: 0, score_radius: 0, color: 20, sound: 20, sparks: 0, behaviour: BEH_BLAST, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },
     }
 }
@@ -199,8 +268,8 @@ pub fn description(id: u8) -> str {
     }
 }
 
-/// True when this weapon's behaviour is implemented (later-batch weapons run as blasts).
+/// All 20 weapons now have implemented behaviours; kept for tests/tools.
 pub fn is_placeholder(id: u8) -> bool {
-    let b = stats(id).behaviour
-    b >= BEH_LIQUID
+    let _ = id
+    false
 }

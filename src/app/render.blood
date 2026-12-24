@@ -25,6 +25,7 @@ pub fn draw(g: dustfall.sim.Game, mut out: [u8]) -> u32 {
         draw_active_marker(g, mut out)
     }
     draw_projectiles(g, mut out)
+    draw_effects(g, mut out)
     draw_flashes(g, mut out)
     draw_particles(g, mut out)
     draw_above_markers(g, mut out)
@@ -402,13 +403,94 @@ priv fn draw_projectiles(g: dustfall.sim.Game, mut out: [u8]) {
             let sx = (p.x >> 16).to_i32()
             let sy = (p.y >> 16).to_i32()
             let flare = p.kind == dustfall.proj.PK_FLARE
-            let pulse = if flare { 34 + ((g.tick / 3) % 3).to_i32() * 16 } else { 64 }
-            let outer = if flare { 15 } else if p.kind == dustfall.proj.PK_ROLL { 10 } else { 9 }
+            let liquid = p.kind == dustfall.proj.PK_LIQUID
+            let pulse = if flare || liquid { 34 + ((g.tick / 3) % 3).to_i32() * 16 } else { 64 }
+            let outer = if flare { 15 } else if liquid { 7 } else if p.kind == dustfall.proj.PK_ROLL { 10 } else { 9 }
             add_circle(mut out, sx, sy, outer, cr, cg, cb, pulse)
             add_circle(mut out, sx, sy, 4, cr, cg, cb, 150)
             add_circle(mut out, sx, sy, 2, 255, 255, 255, 235)
         }
         slot += 1
+    }
+}
+
+/// Delayed-effect visuals: beam warning column, meteor mark, echo mark, vortex
+/// rings and chain lightning arcs. Uses the weapon palette colour.
+priv fn draw_effects(g: dustfall.sim.Game, mut out: [u8]) {
+    let slot = 0u64
+    while slot < dustfall.proj.MAX_EFFECTS {
+        let e = g.effects[slot]
+        if e.active {
+            let st = dustfall.weapons.stats(e.weapon)
+            let (cr, cg, cb) = dustfall.palette.rgb(st.color)
+            let pulse = 90 + ((g.tick / 3) % 4).to_i32() * 30
+            if e.kind == dustfall.proj.EK_BEAM {
+                // Dashed vertical warning column from the sky down to the mark.
+                let x0 = clamp_i32(e.x - st.p2, 0, W - 1)
+                let x1 = clamp_i32(e.x + st.p2, 0, W - 1)
+                let x = x0
+                while x <= x1 {
+                    let y: i32 = 0
+                    while y < e.y && y < H {
+                        let dash = ((y + g.tick.to_i32()) / 6) % 2
+                        if dash == 0 { add_px(mut out, x, y, cr, cg, cb, pulse / 2) }
+                        y += 2
+                    }
+                    x += 2
+                }
+                draw_ring(mut out, e.x, e.y, 20, cr, cg, cb, pulse)
+            } else if e.kind == dustfall.proj.EK_METEOR {
+                draw_ring(mut out, e.x, e.y, st.p2, cr, cg, cb, pulse)
+                draw_ring(mut out, e.x, e.y, st.p2 / 2 + ((g.tick / 4) % 2).to_i32() * 6, 255, 220, 180, pulse)
+                let k: i32 = -8
+                while k <= 8 {
+                    add_px(mut out, e.x + k, e.y, cr, cg, cb, pulse)
+                    add_px(mut out, e.x, e.y + k, cr, cg, cb, pulse)
+                    k += 1
+                }
+            } else if e.kind == dustfall.proj.EK_ECHO {
+                draw_ring(mut out, e.x, e.y, st.radius.to_i32(), cr, cg, cb, pulse)
+                draw_ring(mut out, e.x, e.y, st.radius.to_i32() / 2 + ((g.tick / 3) % 3).to_i32() * 4, cr, cg, cb, pulse / 2)
+            } else if e.kind == dustfall.proj.EK_VORTEX {
+                let r1 = st.p1 - ((g.tick / 2) % 4).to_i32() * 12
+                if r1 > 8 { draw_ring(mut out, e.x, e.y, r1, cr, cg, cb, pulse) }
+                draw_ring(mut out, e.x, e.y, st.radius.to_i32(), cr, cg, cb, pulse / 2)
+            } else if e.kind == dustfall.proj.EK_CHAIN {
+                // Jagged lightning arc from (e.x, e.y) to (e.a, e.b).
+                let dx = e.a - e.x
+                let dy = e.b - e.y
+                let adx = if dx < 0 { -dx } else { dx }
+                let ady = if dy < 0 { -dy } else { dy }
+                let steps = if adx > ady { adx } else { ady }
+                if steps > 0 {
+                    let i: i32 = 0
+                    while i <= steps {
+                        let px = e.x + (dx * i) / steps
+                        let py = e.y + (dy * i) / steps
+                        let jitter = if i > 0 && i < steps { ((i * 7 + g.tick.to_i32()) % 5) - 2 } else { 0 }
+                        add_px(mut out, px, py + jitter, cr, cg, cb, 230)
+                        add_px(mut out, px + 1, py + jitter, 255, 255, 255, 120)
+                        add_circle(mut out, px, py + jitter, 2, cr, cg, cb, 70)
+                        i += 1
+                    }
+                }
+            }
+        }
+        slot += 1
+    }
+}
+
+priv fn draw_ring(mut out: [u8], cx: i32, cy: i32, radius: i32, r: i32, g: i32, b: i32, alpha: i32) {
+    if radius <= 1 { return }
+    let i: i32 = 0
+    while i < 72 {
+        let deg = (i * 360) / 72
+        let ox = ((dustfall.trig.cos_deg(deg) * radius.to_i64()) >> 16).to_i32()
+        let oy = ((dustfall.trig.sin_deg(deg) * radius.to_i64()) >> 16).to_i32()
+        add_px(mut out, cx + ox, cy + oy, r, g, b, alpha)
+        add_px(mut out, cx + ox + 1, cy + oy, r, g, b, alpha / 2)
+        add_px(mut out, cx + ox, cy + oy + 1, r, g, b, alpha / 2)
+        i += 1
     }
 }
 
