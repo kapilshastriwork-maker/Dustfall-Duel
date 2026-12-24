@@ -1,0 +1,12 @@
+.blood/
+target/
+node_modules/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+*.wasm
+*.log
