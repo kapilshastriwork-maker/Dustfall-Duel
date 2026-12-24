@@ -1,0 +1,179 @@
+/// Destructible terrain stored as a solid/empty mask (one byte per pixel).
+/// Generation, carving and hashing are integer-only and deterministic.
+namespace dustfall.terrain
+
+const W: i32 = 960
+const H: i32 = 600
+const WU: u64 = 960
+const HU: u64 = 600
+
+pub struct Terrain {
+    /// Row-major `W * H` mask: 1 = solid, 0 = empty.
+    pub mask: Vec<u8>
+}
+
+/// All-empty terrain.
+pub fn Terrain.empty() -> Terrain {
+    Terrain { mask: std.Vec.zeroed_u8(WU * HU) }
+}
+
+/// Flat ground: everything from row `ground_y` down is solid.
+pub fn Terrain.flat(ground_y: i32) -> Terrain {
+    let t = Terrain.empty()
+    t.fill_rect(0, ground_y, W - 1, H - 1, true)
+    t
+}
+
+/// True when `(x, y)` is inside the field and solid. Out-of-bounds is empty.
+pub fn Terrain.solid(t: Terrain, x: i32, y: i32) -> bool {
+    if x < 0 || x >= W || y < 0 || y >= H { return false }
+    t.mask[(y * W + x).to_u64()] != 0
+}
+
+/// Sets one cell (bounds-checked, no-op outside the field).
+pub fn Terrain.set_solid(mut t: Terrain, x: i32, y: i32, solid: bool) {
+    if x < 0 || x >= W || y < 0 || y >= H { return }
+    let i = (y * W + x).to_u64()
+    t.mask[i] = if solid { 1u8 } else { 0u8 }
+}
+
+/// Fills an inclusive rectangle (clipped to the field).
+pub fn Terrain.fill_rect(mut t: Terrain, x0: i32, y0: i32, x1: i32, y1: i32, solid: bool) {
+    let ax = clamp_i32(x0, 0, W - 1)
+    let bx = clamp_i32(x1, 0, W - 1)
+    let ay = clamp_i32(y0, 0, H - 1)
+    let by = clamp_i32(y1, 0, H - 1)
+    let v = if solid { 1u8 } else { 0u8 }
+    let y = ay
+    while y <= by {
+        let x = ax
+        while x <= bx {
+            t.mask[(y * W + x).to_u64()] = v
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Row of the topmost solid pixel in column `x`, or `H` when the column is empty.
+pub fn Terrain.surface_y(t: Terrain, x: i32) -> i32 {
+    if x < 0 || x >= W { return H }
+    let y = 0
+    while y < H {
+        if t.mask[(y * W + x).to_u64()] != 0 { return y }
+        y += 1
+    }
+    H
+}
+
+/// Removes every solid pixel whose center is inside or on the circle `(cx, cy, r)`.
+/// Pixels outside the circle are never touched. Returns the number of pixels removed.
+pub fn Terrain.carve_circle(mut t: Terrain, cx: i32, cy: i32, r: i32) -> u32 {
+    if r <= 0 { return 0 }
+    let r2 = r * r
+    let x0 = clamp_i32(cx - r, 0, W - 1)
+    let x1 = clamp_i32(cx + r, 0, W - 1)
+    let y0 = clamp_i32(cy - r, 0, H - 1)
+    let y1 = clamp_i32(cy + r, 0, H - 1)
+    let removed: u32 = 0
+    let y = y0
+    while y <= y1 {
+        let dy = y - cy
+        let x = x0
+        while x <= x1 {
+            let dx = x - cx
+            if dx * dx + dy * dy <= r2 {
+                let i = (y * W + x).to_u64()
+                if t.mask[i] != 0 {
+                    t.mask[i] = 0
+                    removed += 1
+                }
+            }
+            x += 1
+        }
+        y += 1
+    }
+    removed
+}
+
+/// FNV-1a over the mask: a compact identity for tests and debugging.
+@overflow(wrap)
+pub fn Terrain.hash(t: Terrain) -> u64 {
+    let h: u64 = 0xCBF29CE484222325
+    for b in t.mask {
+        h ^= b.to_u64()
+        h = h * 0x100000001B3
+    }
+    h
+}
+
+/// Builds a hilly map from `rng` and flattens a landing pad for each tank.
+/// The same seed always produces the same mask; the caller's RNG advances.
+pub fn Terrain.generate(mut rng: dustfall.rng.Rng, tank_a_x: i32, tank_b_x: i32) -> Terrain {
+    // Three octaves of value noise with smoothstep interpolation.
+    let c1 = [0i32; 9]
+    for i in 0..9u64 { c1[i] = rng.range_i32(-62, 62) }
+    let c2 = [0i32; 33]
+    for i in 0..33u64 { c2[i] = rng.range_i32(-16, 16) }
+    let c3 = [0i32; 121]
+    for i in 0..121u64 { c3[i] = rng.range_i32(-4, 4) }
+    let surface = [0i32; 960]
+    for xi in 0..960u64 {
+        let x = xi.to_i32()
+        let h = 400 - noise(c1, 120, x) - noise(c2, 30, x) - noise(c3, 8, x)
+        surface[xi] = clamp_i32(h.to_i32(), 250, 530)
+    }
+    flatten_pad_surface(mut surface, tank_a_x, 34)
+    flatten_pad_surface(mut surface, tank_b_x, 34)
+
+    let t = Terrain.empty()
+    for xi in 0..960u64 {
+        let y = surface[xi]
+        while y < H {
+            t.mask[y.to_u64() * 960u64 + xi] = 1
+            y += 1
+        }
+    }
+    t
+}
+
+/// Smoothstep weight for `t` in `0..step`, scaled to 0..65536.
+priv fn smooth(t: i32, step: i32) -> i64 {
+    let s = (t.to_i64() * 65536) / step.to_i64()
+    let s2 = (s * s) / 65536
+    3 * s2 - (2 * s2 * s) / 65536
+}
+
+/// 1D value noise sampled at column `x` from `controls` spaced `step` pixels apart.
+priv fn noise(controls: [i32], step: i32, x: i32) -> i64 {
+    let i = x / step
+    let t = x - i * step
+    let a = controls[i.to_u64()].to_i64()
+    let b = controls[(i + 1).to_u64()].to_i64()
+    a + ((b - a) * smooth(t, step)) / 65536
+}
+
+/// Replaces the heights across a tank pad with their average so the tank rests flat.
+priv fn flatten_pad_surface(mut s: [i32], cx: i32, half_w: i32) {
+    let x0 = clamp_i32(cx - half_w, 0, W - 1)
+    let x1 = clamp_i32(cx + half_w, 0, W - 1)
+    let sum: i64 = 0
+    let n: i64 = 0
+    let x = x0
+    while x <= x1 {
+        sum += s[x.to_u64()].to_i64()
+        n += 1
+        x += 1
+    }
+    if n == 0 { return }
+    let level = clamp_i32((sum / n).to_i32(), 250, 530)
+    x = x0
+    while x <= x1 {
+        s[x.to_u64()] = level
+        x += 1
+    }
+}
+
+priv fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}

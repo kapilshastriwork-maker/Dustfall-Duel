@@ -1,0 +1,113 @@
+namespace dustfall.tests.terrain
+
+priv fn gen(seed: u64) -> dustfall.terrain.Terrain {
+    let rng = dustfall.rng.Rng.new(seed)
+    dustfall.terrain.Terrain.generate(mut rng, 140, 820)
+}
+
+test "terrain: same seed gives the same terrain" {
+    let a = gen(1234)
+    let b = gen(1234)
+    assert a.mask.len() == 960 * 600
+    assert a.hash() == b.hash()
+    // Also compare a strided sample byte-for-byte.
+    let i = 0u64
+    while i < a.mask.len() {
+        assert a.mask[i] == b.mask[i]
+        i += 997
+    }
+}
+
+test "terrain: different seeds give different terrain" {
+    let a = gen(1234)
+    let b = gen(1235)
+    assert a.hash() != b.hash()
+}
+
+test "terrain: hills vary and stay in bounds" {
+    let t = gen(1234)
+    let min_y = 600
+    let max_y = 0
+    for xi in 0..960u64 {
+        let y = t.surface_y(xi.to_i32())
+        if y < min_y { min_y = y }
+        if y > max_y { max_y = y }
+    }
+    // Hilly: the surface spans a healthy range and is not flat.
+    assert max_y - min_y >= 40
+    assert min_y >= 250 && max_y <= 530
+}
+
+test "terrain: mask is solid below the surface and empty above" {
+    let t = gen(77)
+    let xi = 0u64
+    while xi < 960 {
+        let x = xi.to_i32()
+        let top = t.surface_y(x)
+        assert top > 250 && top < 530
+        assert !t.solid(x, top - 1)
+        assert t.solid(x, top)
+        assert t.solid(x, 599)
+        let y: i32 = 0
+        while y < 600 {
+            if y < top { assert !t.solid(x, y) } else { assert t.solid(x, y) }
+            y += 7
+        }
+        xi += 37
+    }
+    assert !t.solid(-1, 500) && !t.solid(960, 500) && !t.solid(10, 600)
+}
+
+test "terrain: tanks have flat pads to rest on" {
+    let t = gen(1234)
+    let a = t.surface_y(140)
+    for xi in 106..=174u64 {
+        assert t.surface_y(xi.to_i32()) == a
+    }
+    let b = t.surface_y(820)
+    for xi in 786..=854u64 {
+        assert t.surface_y(xi.to_i32()) == b
+    }
+}
+
+test "terrain: explosion removes only pixels inside its radius" {
+    let t = dustfall.terrain.Terrain.flat(100)
+    let before = t.hash()
+    let cx = 300
+    let cy = 300
+    let r = 24
+    let removed = t.carve_circle(cx, cy, r)
+    let expected: u32 = 0
+    let y = cy - r - 2
+    while y <= cy + r + 2 {
+        let x = cx - r - 2
+        while x <= cx + r + 2 {
+            let dx = x - cx
+            let dy = y - cy
+            let inside = dx * dx + dy * dy <= r * r
+            assert t.solid(x, y) == !inside
+            if inside { expected += 1 }
+            x += 1
+        }
+        y += 1
+    }
+    assert removed == expected
+    assert t.hash() != before
+    // Far away pixels are untouched, above the flat ground is still empty.
+    assert t.solid(0, 599) && t.solid(959, 100) && !t.solid(300, 0)
+}
+
+test "terrain: explosion on an edge is clipped and safe" {
+    let t = dustfall.terrain.Terrain.flat(0)
+    let removed = t.carve_circle(2, 2, 10)
+    assert removed > 0
+    assert !t.solid(2, 2)
+    assert t.solid(20, 20)
+    assert t.carve_circle(300, 300, 0) == 0
+}
+
+test "terrain: known seed 1234 hash" {
+    // Captured from the VM run; the Node Wasm check asserts the same value.
+    let t = gen(1234)
+    assert t.hash() == 0x85ECAAD1320EF280
+}
