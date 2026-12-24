@@ -1,0 +1,27 @@
+/// Shared neon palette. Weapon colour ids 0..19 match weapon ids; 20 is warm white
+/// used for hot spark cores. Presentation only (renderer, particles, HUD swatches).
+namespace dustfall.palette
+
+pub fn rgb(id: u8) -> (i32, i32, i32) {
+    if id == 0 { (255, 172, 72) }        // Thumper amber
+    else if id == 1 { (255, 112, 64) }   // Big Anvil orange-red
+    else if id == 2 { (170, 245, 255) }  // Pinpoint ice white
+    else if id == 3 { (150, 255, 120) }  // Trident lime
+    else if id == 4 { (112, 180, 255) }  // Hailstorm ice blue
+    else if id == 5 { (255, 216, 112) }  // Lantern Rain gold
+    else if id == 6 { (255, 120, 200) }  // Skipjack pink
+    else if id == 7 { (190, 132, 255) }  // Tumbler violet
+    else if id == 8 { (214, 150, 92) }   // Mole ochre
+    else if id == 9 { (255, 232, 150) }  // Scoop sand
+    else if id == 10 { (176, 122, 84) }  // Mudslinger mud
+    else if id == 11 { (160, 150, 230) } // Spire periwinkle
+    else if id == 12 { (255, 92, 52) }   // Cinder Flow red-orange
+    else if id == 13 { (124, 232, 255) } // Sky Lance electric cyan
+    else if id == 14 { (142, 152, 255) } // Arc Coil blue-violet
+    else if id == 15 { (120, 255, 192) } // Seeker mint
+    else if id == 16 { (255, 246, 172) } // Shove pale yellow
+    else if id == 17 { (222, 92, 255) }  // Vortex magenta
+    else if id == 18 { (245, 235, 255) } // Echo pale white
+    else if id == 19 { (255, 84, 72) }   // Meteor fiery red
+    else { (255, 240, 210) }             // 20: warm white
+}

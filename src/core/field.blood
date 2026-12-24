@@ -39,6 +39,8 @@ pub const MAX_FLIGHT_STEPS: u32 = 2400
 pub const TRAIL_MAX: u64 = 192
 /// Maximum live spark particles.
 pub const MAX_PARTICLES: u64 = 256
+/// Moves shown as unlimited in the practice range.
+pub const PRACTICE_MOVES: u32 = 99
 
 // ---------------------------------------------------------- match rules ----
 // Starting values from the Phase 2 brief, kept as named constants.
@@ -56,8 +58,8 @@ pub const MOVE_MAX_CLIMB: i32 = 14
 pub const MOVE_ANIM_STEPS: u32 = 12
 
 /// Wind acceleration range in pixels per second squared (signed; + blows right).
-pub const WIND_MIN: i32 = -10
-pub const WIND_MAX: i32 = 10
+pub const WIND_MIN: i32 = -40
+pub const WIND_MAX: i32 = 40
 
 /// Maximum points for a direct blast on a tank hitbox.
 pub const SCORE_MAX: u32 = 100

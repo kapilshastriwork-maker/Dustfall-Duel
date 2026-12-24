@@ -1,0 +1,138 @@
+/// Combat state for a turn: several projectiles, delayed effects, short-lived blast
+/// flashes and per-projectile trails. All values are plain data (no platform calls).
+namespace dustfall.proj
+
+pub const MAX_PROJECTILES: u64 = 16
+pub const MAX_EFFECTS: u64 = 16
+pub const MAX_FLASHES: u64 = 12
+pub const TRAIL_CAP: u32 = 128
+
+// Projectile kinds (how a projectile moves; chosen from the weapon behaviour at launch).
+pub const PK_SHELL: u8 = 0
+pub const PK_BOUNCE: u8 = 1
+pub const PK_ROLL: u8 = 2
+pub const PK_FLARE: u8 = 3
+pub const PK_LIQUID: u8 = 4
+pub const PK_TUNNEL: u8 = 5
+pub const PK_HOMING: u8 = 6
+
+// Delayed effect kinds.
+pub const EK_ECHO: u8 = 1
+pub const EK_METEOR: u8 = 2
+pub const EK_BEAM: u8 = 3
+pub const EK_VORTEX: u8 = 4
+
+/// Steps a blast flash (core + expanding ring) stays visible.
+pub const FLASH_LIFE: u32 = 30
+
+@derive(Copy)
+pub struct TrailPoint {
+    pub x: i64
+    pub y: i64
+}
+
+/// Ring buffer of past positions; `head` always marks the oldest kept point.
+pub struct Trail {
+    pub points: [TrailPoint; 128]
+    pub len: u32
+    pub head: u32
+    /// Weapon colour id for this trail.
+    pub color: u8
+}
+
+pub fn Trail.empty() -> Trail {
+    Trail { points: [TrailPoint { x: 0, y: 0 }; 128], len: 0, head: 0, color: 0 }
+}
+
+pub fn Trail.reset(mut t: Trail, color: u8) {
+    t.len = 0
+    t.head = 0
+    t.color = color
+}
+
+pub fn Trail.push(mut t: Trail, x: i64, y: i64) {
+    if t.len < TRAIL_CAP {
+        let idx = (t.head + t.len) % TRAIL_CAP
+        t.points[idx.to_u64()] = TrailPoint { x, y }
+        t.len += 1
+    } else {
+        t.points[t.head.to_u64()] = TrailPoint { x, y }
+        t.head = (t.head + 1) % TRAIL_CAP
+    }
+}
+
+/// Trail point where `i == 0` is the oldest kept point.
+pub fn Trail.at(t: Trail, i: u32) -> TrailPoint {
+    t.points[((t.head + i) % TRAIL_CAP).to_u64()]
+}
+
+/// One projectile. Small and `Copy`: the simulation steps a local copy and writes it
+/// back, so the heavy trail rings live in a separate parallel array.
+@derive(Copy)
+pub struct Projectile {
+    pub active: bool,
+    pub kind: u8,
+    pub weapon: u8,
+    pub owner: u8,
+    /// True once a roller has touched the ground and started rolling.
+    pub rolling: bool,
+    /// True once a splitter has released its sub-projectiles at apex.
+    pub split_done: bool,
+    /// Newly spawned: skips its first step so every spawn starts moving next tick.
+    pub fresh: bool,
+    pub x: i64,
+    pub y: i64,
+    pub vx: i64,
+    pub vy: i64,
+    pub wind_step: i64,
+    pub age: u16,
+    pub bounces_left: u8,
+    pub fuse: u16,
+    pub roll_dir: i8,
+    /// Roll speed in Q16.16 pixels per second (fits i32: max ~260 px/s).
+    pub roll_speed: i32,
+    pub roll_steps: u16,
+    pub tunnel_left: i16,
+}
+
+pub fn Projectile.idle() -> Projectile {
+    Projectile {
+        active: false, kind: 0, weapon: 0, owner: 0, rolling: false, split_done: false, fresh: false,
+        x: 0, y: 0, vx: 0, vy: 0, wind_step: 0, age: 0, bounces_left: 0, fuse: 0,
+        roll_dir: 0, roll_speed: 0, roll_steps: 0, tunnel_left: 0,
+    }
+}
+
+/// A delayed effect (second explosion, meteor strike, beam, implosion).
+@derive(Copy)
+pub struct Effect {
+    pub active: bool,
+    pub kind: u8,
+    pub weapon: u8,
+    pub owner: u8,
+    pub x: i32,
+    pub y: i32,
+    /// Steps until it triggers.
+    pub timer: u16,
+    pub a: i32,
+    pub b: i32,
+}
+
+pub fn Effect.idle() -> Effect {
+    Effect { active: false, kind: 0, weapon: 0, owner: 0, x: 0, y: 0, timer: 0, a: 0, b: 0 }
+}
+
+/// A short-lived blast flash / shockwave ring drawn additively by the renderer.
+@derive(Copy)
+pub struct Flash {
+    pub active: bool,
+    pub x: i32,
+    pub y: i32,
+    pub age: u16,
+    pub radius: i32,
+    pub color: u8,
+}
+
+pub fn Flash.idle() -> Flash {
+    Flash { active: false, x: 0, y: 0, age: 0, radius: 0, color: 0 }
+}

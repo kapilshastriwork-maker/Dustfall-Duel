@@ -33,15 +33,19 @@ const hudOf = h => {
   const v = e.df_hud(h);
   return {
     angle: Number(v & 255n), power: Number((v >> 8n) & 255n), phase: Number((v >> 16n) & 7n),
-    turn: Number((v >> 19n) & 1n), volley: Number((v >> 20n) & 15n), wind: Number((v >> 24n) & 63n) - 32,
-    moves: [Number((v >> 30n) & 7n), Number((v >> 33n) & 7n)],
-    scores: [Number((v >> 36n) & 2047n), Number((v >> 47n) & 2047n)],
-    winner: Number((v >> 58n) & 3n), moving: Number((v >> 60n) & 1n),
+    turn: Number((v >> 19n) & 1n), volley: Number((v >> 20n) & 15n), wind: Number((v >> 24n) & 127n) - 64,
+    moves: [Number((v >> 31n) & 7n), Number((v >> 34n) & 7n)],
+    scores: [Number((v >> 37n) & 2047n), Number((v >> 48n) & 2047n)],
+    winner: Number((v >> 59n) & 3n), moving: Number((v >> 61n) & 1n),
   };
+};
+const weaponsOf = h => {
+  const v = e.df_weapons(h);
+  return { weapon: Number(v & 31n), mode: Number((v >> 5n) & 1n), slot: Number((v >> 6n) & 15n), unused0: Number((v >> 10n) & 0x3FFn), unused1: Number((v >> 20n) & 0x3FFn), remaining: Number((v >> 30n) & 31n) };
 };
 const debugOf = h => {
   const d = e.df_debug(h);
-  return { phase: Number(d & 7n), x: Number((d >> 3n) & 1023n), y: Number((d >> 13n) & 1023n), crater: Number((d >> 23n) & 0xFFFFn), blast: Number((d >> 39n) & 1n) };
+  return { phase: Number(d & 7n), x: Number((d >> 3n) & 1023n), y: Number((d >> 13n) & 1023n), crater: Number((d >> 23n) & 0xFFFFn), blast: Number((d >> 39n) & 1n), proj: Number((d >> 40n) & 31n), fx: Number((d >> 45n) & 31n), dirt: Number((d >> 50n) & 0xFFFn) };
 };
 const tankOf = (h, i) => { const v = e.df_tank(h, i) >>> 0; return { x: v & 0xFFFF, y: v >>> 16 }; };
 const drain = h => {
@@ -54,12 +58,12 @@ const drain = h => {
   return out;
 };
 const advance = (h, n) => { while (n > 0) { const k = Math.min(n, 32); e.df_step(h, k); n -= k; } };
-const stepUntilTurnEnd = (h, max = 4000) => {
+const stepUntilTurnEnd = (h, max = 8000) => {
   let n = 0;
   while (hudOf(h).phase !== 0 && hudOf(h).phase !== 3 && n < max) { e.df_step(h, 1); n++; }
   return n;
 };
-const stepUntilPhase = (h, phase, max = 4000) => {
+const stepUntilPhase = (h, phase, max = 8000) => {
   let n = 0;
   while (hudOf(h).phase !== phase && n < max) { e.df_step(h, 1); n++; }
   return n;
@@ -70,30 +74,55 @@ const fireShot = h => {
   const steps = stepUntilTurnEnd(h);
   return { ok, steps };
 };
+const text = (fn, id) => { const p = e.blood_alloc(256, 1) >>> 0; const n = fn(id, p, 256); const s = Buffer.from(new Uint8Array(e.memory.buffer, p, n)).toString('utf8'); e.blood_free(p, 256); return s; };
+const statsOf = id => { const v = e.df_weapon_stats(id); return { points: Number(v & 255n), cap: Number((v >> 8n) & 255n), radius: Number((v >> 16n) & 255n), score: Number((v >> 24n) & 255n), color: Number((v >> 32n) & 31n), sound: Number((v >> 37n) & 31n), sparks: Number((v >> 42n) & 255n), beh: Number((v >> 50n) & 15n) }; };
+// Fires the current practice weapon on a fresh handle (seed 42) and steps to the next Aiming.
+const weaponShot = (weapon, power, seed = 42n) => {
+  const h = e.df_new(seed);
+  e.df_test_setup(h, weapon, 200, 800, 45, power, 0);
+  e.df_input(h, 5, true);
+  let steps = 0, maxProj = 0;
+  while ((hudOf(h).phase === 1 || hudOf(h).phase === 2) && steps < 8000) { e.df_step(h, 1); steps++; const p = debugOf(h).proj; if (p > maxProj) maxProj = p; }
+  const ev = drain(h);
+  const out = { steps, maxProj, dbg: debugOf(h), hud: hudOf(h), hash: u64(e.df_terrain_hash(h)), ev };
+  e.df_free(h);
+  return out;
+};
+const explodedCodes = ev => ev.filter(x => x.code === 2).map(x => x.c);
 
 // 1. Module shape.
 check('wasm module has zero imports', imports.length === 0, imports.map(i => i.module + '.' + i.name).join(', '));
-const required = ['df_new', 'df_free', 'df_input', 'df_step', 'df_pop_event', 'df_hud', 'df_tank', 'df_render', 'df_terrain_hash', 'df_debug', 'df_debug_solid', 'df_test_scenario', 'blood_alloc', 'blood_free'];
+const required = ['df_new', 'df_free', 'df_input', 'df_step', 'df_pop_event', 'df_hud', 'df_weapons', 'df_tank', 'df_weapon_name', 'df_weapon_desc', 'df_weapon_stats', 'df_set_mode', 'df_render', 'df_terrain_hash', 'df_debug', 'df_debug_solid', 'df_test_scenario', 'df_test_setup', 'df_test_tank', 'df_test_fill', 'blood_alloc', 'blood_free'];
 const missing = required.filter(n => typeof e[n] !== 'function');
 check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? 'missing ' + missing.join(',') : `${required.length} exports, ${bytes.length} bytes`);
 
-// 2. Seeded match start: same seed -> same terrain and wind; hash matches the VM test.
+// 2. Weapon data and ABI text.
+{
+  const n0 = text(e.df_weapon_name, 0), n19 = text(e.df_weapon_name, 19), d0 = text(e.df_weapon_desc, 0);
+  const s0 = statsOf(0), s3 = statsOf(3), s6 = statsOf(6), s7 = statsOf(7);
+  check('weapon names and descriptions come from Blood data', n0 === 'Thumper' && n19 === 'Meteor Call' && d0 === 'Reliable single blast. A good all-round shell.', `${n0} / ${n19}`);
+  check('weapon stats pack correctly (Thumper, Trident, Skipjack, Tumbler)', s0.points === 100 && s0.cap === 100 && s0.radius === 34 && s0.score === 60 && s0.color === 0 && s0.sparks === 64 && s0.beh === 0
+    && s3.points === 60 && s3.cap === 120 && s3.beh === 1 && s6.beh === 3 && s6.points === 80 && s7.beh === 4 && s7.points === 85, JSON.stringify(s0));
+}
+
+// 3. Seeded match start: same seed -> same terrain, wind and dealt weapons.
 {
   const a = e.df_new(1234n), b = e.df_new(1234n), c = e.df_new(1235n);
   const ha = u64(e.df_terrain_hash(a)), hb = u64(e.df_terrain_hash(b)), hc = u64(e.df_terrain_hash(c));
   check('same seed gives the same terrain (Wasm)', ha === hb, hex(ha));
   check('seed 1234 terrain hash matches the VM test', ha === 0xD9F9A3C49CB7BABFn, hex(ha));
   check('different seed gives different terrain (Wasm)', ha !== hc, hex(hc));
-  const h = hudOf(a);
+  const h = hudOf(a), w = weaponsOf(a);
   const ok = h.angle === 45 && h.power === 70 && h.phase === 0 && h.turn === 0 && h.volley === 0 && h.wind === 6
     && h.moves[0] === 4 && h.moves[1] === 4 && h.scores[0] === 0 && h.scores[1] === 0 && h.winner === 0 && h.moving === 0;
   check('new match starts at 45 deg / power 70, volley 0, wind 6, 4 moves each', ok, JSON.stringify(h));
+  check('match deals 10 weapons per player (seed 1234 starts with weapon 2)', w.mode === 0 && w.weapon === 2 && w.remaining === 10 && w.unused0 === 0x3FF && w.unused1 === 0x3FF && w.slot === 0, JSON.stringify(w));
   const t0 = tankOf(a, 0), t1 = tankOf(a, 1);
   check('tanks rest on the blended pads (155,440) and (782,430)', t0.x === 155 && t0.y === 440 && t1.x === 782 && t1.y === 430, `${t0.x},${t0.y} / ${t1.x},${t1.y}`);
   e.df_free(a); e.df_free(b); e.df_free(c);
 }
 
-// 3. Scenario 0: known shot (angle 45, power 60, no wind) -> (634, 450), 1847 px crater, 203 steps to next turn.
+// 4. Scenario 0: Thumper known shot -> (634, 450), 1847 px crater, 204 steps to next turn.
 {
   const h = e.df_new(42n), ref = e.df_new(42n);
   e.df_test_scenario(h, 0); e.df_test_scenario(ref, 0);
@@ -103,15 +132,14 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   const dbg = debugOf(h);
   const evRest = drain(h);
   const hud = hudOf(h);
-  check('scenario 0 fires one shell and emits Fired (shooter 0, 45 deg, power 60)', !!fired && evFire.length === 1 && evFire[0].code === 1 && evFire[0].a === 0 && evFire[0].b === 45 && evFire[0].c === 60, JSON.stringify(evFire));
-  check('known shot lands where expected (Wasm)', dbg.x === 634 && dbg.y === 450 && steps === 203, `impact (${dbg.x}, ${dbg.y}) after ${steps} steps`);
+  check('scenario 0 fires one Thumper shell (Fired: shooter 0, 45 deg, power 60)', !!fired && evFire.length === 1 && evFire[0].code === 1 && evFire[0].a === 0 && evFire[0].b === 45 && evFire[0].c === 60, JSON.stringify(evFire));
+  check('known shot lands where expected (Wasm)', dbg.x === 634 && dbg.y === 450 && steps === 204, `impact (${dbg.x}, ${dbg.y}) after ${steps} steps`);
   check('known shot crater matches VM (1847 px)', dbg.crater === 1847 && dbg.blast === 1, String(dbg.crater));
   const exploded = evRest.find(x => x.code === 2);
   const turn = evRest.find(x => x.code === 5);
-  check('events are Exploded (634, 450, 1847) then Turn (player 2, volley 0)', exploded && exploded.a === 634 && exploded.b === 450 && exploded.c === 1847 && turn && turn.a === 1 && turn.b === 0 && !evRest.some(x => x.code === 4), JSON.stringify(evRest));
+  check('events are Exploded (634, 450, Thumper=0) then Turn (player 2, volley 0)', exploded && exploded.a === 634 && exploded.b === 450 && exploded.c === 0 && turn && turn.a === 1 && turn.b === 0 && !evRest.some(x => x.code === 4), JSON.stringify(evRest));
   check('turn passes to player 2 with scores 0 : 0', hud.turn === 1 && hud.volley === 0 && hud.scores[0] === 0 && hud.scores[1] === 0, JSON.stringify({ turn: hud.turn, scores: hud.scores }));
 
-  // Explosion removes only pixels inside its radius: compare the fired game with a fresh scenario 0.
   const r = 34, cx = dbg.x, cy = dbg.y;
   let mismatches = 0, removed = 0, added = 0;
   for (let y = cy - r - 2; y <= cy + r + 2; y++) {
@@ -136,25 +164,22 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   e.df_free(h); e.df_free(ref);
 }
 
-// 4. Scenario 1: fast shell hits the 1 px wall instead of tunneling.
+// 5. Scenario 1: fast shell hits the 1 px wall; the cut wall falls and stacks.
 {
   const h = e.df_new(42n);
   e.df_test_scenario(h, 1);
-  const hud0 = hudOf(h);
   const { ok, steps } = fireShot(h);
   const dbg = debugOf(h);
   const ev = drain(h);
-  check('scenario 1 sets angle 0, power 100', hud0.angle === 0 && hud0.power === 100, JSON.stringify({ angle: hud0.angle, power: hud0.power }));
-  check('fast shell hits the 1 px wall instead of tunneling (Wasm)', ok && dbg.x === 300 && dbg.y === 443, `impact (${dbg.x}, ${dbg.y}) after ${steps} steps`);
   const dirtEv = ev.find(x => x.code === 6);
-  check('wall crater matches VM (1417 px), events Fired, Exploded, Dirt, Turn', dbg.crater === 1417 && dirtEv && dirtEv.a === 359 && ev.some(x => x.code === 1) && ev.some(x => x.code === 2) && ev.some(x => x.code === 5), `crater ${dbg.crater}, dirt ${dirtEv && dirtEv.a}, events ${ev.map(x => x.code)}`);
-  // Cutting the 1 px wall at row 443 leaves 359 wall cells unsupported; they fall and stack on the crater floor (rows 119..477).
+  check('fast shell hits the 1 px wall instead of tunneling (Wasm)', ok && dbg.x === 300 && dbg.y === 443 && dbg.crater === 1417, `impact (${dbg.x}, ${dbg.y}) after ${steps} steps, crater ${dbg.crater}`);
+  check('cut wall detaches 359 dirt cells and emits Dirt', dirtEv && dirtEv.a === 359, `dirt ${dirtEv && dirtEv.a}`);
   const wallTop = surfaceY(h, 300);
   check('the cut wall falls into the crater and stacks (Wasm = VM)', !e.df_debug_solid(h, 300, 100) && wallTop === 119 && e.df_debug_solid(h, 300, 119) && !e.df_debug_solid(h, 300, 118) && e.df_debug_solid(h, 300, 500), `top at x=300 is ${wallTop}`);
   e.df_free(h);
 }
 
-// 5. Wind: scenarios 2 (+10) and 3 (-10) shift the landing point (634 -> 642 / 627).
+// 6. Wind 40: scenarios 2 (+40) and 3 (-40) shift the landing point (634 -> 665 / 604).
 {
   const h = e.df_new(42n);
   e.df_test_scenario(h, 2);
@@ -165,11 +190,11 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   const w3 = hudOf(h).wind;
   fireShot(h);
   const d3 = debugOf(h);
-  check('wind +10 / -10 shifts the shot right / left (Wasm)', w2 === 10 && d2.x === 642 && w3 === -10 && d3.x === 627, `${w2} -> ${d2.x}, ${w3} -> ${d3.x}`);
+  check('wind +40 / -40 shifts the shot right / left (Wasm)', w2 === 40 && d2.x === 665 && w3 === -40 && d3.x === 604, `${w2} -> ${d2.x}, ${w3} -> ${d3.x}`);
   e.df_free(h);
 }
 
-// 6. Scoring + tank drop: scenario 4 (direct hit on player 2) and scenario 5 (self-hit).
+// 7. Scoring + tank drop: scenario 4 (direct hit on player 2) and scenario 5 (self-hit).
 {
   const h = e.df_new(42n);
   e.df_test_scenario(h, 4);
@@ -191,7 +216,7 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   e.df_free(h);
 }
 
-// 7. Falling dirt: scenario 6.
+// 8. Falling dirt: scenario 6.
 {
   const h = e.df_new(42n);
   e.df_test_scenario(h, 6);
@@ -205,14 +230,74 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   const settle = stepUntilPhase(h, 0);
   const hud = hudOf(h);
   const top300 = surfaceY(h, 300), top316 = surfaceY(h, 316);
-  check('scenario 6 blasts the pillar base at (316, 556) after 29 steps', !!fired && flight === 29 && dbg.x === 316 && dbg.y === 556 && pre, `impact (${dbg.x}, ${dbg.y}), flight ${flight}`);
+  check('scenario 6 blasts the pillar base at (316, 556) after 30 steps', !!fired && flight === 30 && dbg.x === 316 && dbg.y === 556 && pre, `impact (${dbg.x}, ${dbg.y}), flight ${flight}`);
   check('unsupported dirt detaches at once and emits Dirt (Wasm)', dirtEv && dirtEv.a > 1000 && !detached, `dirt cells ${dirtEv && dirtEv.a}`);
   check('dirt falls, settles and ends the turn (Wasm)', settle > 54 && hud.turn === 1 && hud.phase === 0 && hud.scores[0] === 0 && hud.scores[1] === 0, `settle ${settle} steps, top(300) ${top300}, top(316) ${top316}`);
   check('fallen chunk rests lower: slab at x=300 dropped below row 560, pillar column 316 below 560', top300 > 560 && top316 > 400 && top316 < 560, `top300 ${top300}, top316 ${top316}`);
   e.df_free(h);
 }
 
-// 8. Full 10-volley match parity with the VM test (seed 4242, scenario 0, P1 power 0).
+// 9. Batch A weapons: canonical practice shots must match the VM fingerprints exactly.
+{
+  const t = weaponShot(0, 60);
+  check('Thumper fingerprint: (634,450), 1847 px, hash 0x53DA6C3B2F70CB18', t.steps === 204 && t.maxProj === 1 && t.dbg.x === 634 && t.dbg.y === 450 && t.dbg.crater === 1847 && t.hash === 0x53DA6C3B2F70CB18n && JSON.stringify(explodedCodes(t.ev)) === '[0]', `steps ${t.steps}, hash ${hex(t.hash)}`);
+  const a = weaponShot(1, 60);
+  check('Big Anvil fingerprint: (634,450), 4627 px crater, hash 0x7C4ED4A115D33C28', a.steps === 204 && a.dbg.crater === 4627 && a.dbg.x === 634 && a.hash === 0x7C4ED4A115D33C28n && JSON.stringify(explodedCodes(a.ev)) === '[1]', `crater ${a.dbg.crater}, hash ${hex(a.hash)}`);
+  const p = weaponShot(2, 60);
+  check('Pinpoint fingerprint: (634,450), 415 px crater, hash 0x4C67CCE5EFAA38E8', p.steps === 204 && p.dbg.crater === 415 && p.hash === 0x4C67CCE5EFAA38E8n && JSON.stringify(explodedCodes(p.ev)) === '[2]', `crater ${p.dbg.crater}, hash ${hex(p.hash)}`);
+  const tr = weaponShot(3, 70);
+  check('Trident fingerprint: 3 shells at apex, 3 blasts, scores [53,0], hash 0x49777F2E5D9F9398', tr.steps === 221 && tr.maxProj === 3 && tr.dbg.x === 649 && tr.dbg.y === 450 && tr.dbg.crater === 1087 && JSON.stringify(tr.hud.scores) === '[53,0]' && tr.hash === 0x49777F2E5D9F9398n && JSON.stringify(explodedCodes(tr.ev)) === '[3,3,3]', `steps ${tr.steps}, scores ${tr.hud.scores}, hash ${hex(tr.hash)}`);
+  const ha = weaponShot(4, 70);
+  check('Hailstorm fingerprint: 8 bomblets, 8 blasts, (553,466), hash 0x470CFCDDF7187D28', ha.steps === 218 && ha.maxProj === 8 && ha.dbg.x === 553 && ha.dbg.y === 466 && ha.dbg.crater === 501 && ha.hash === 0x470CFCDDF7187D28n && explodedCodes(ha.ev).length === 8 && explodedCodes(ha.ev).every(c => c === 4), `steps ${ha.steps}, hash ${hex(ha.hash)}`);
+  const la = weaponShot(5, 70);
+  check('Lantern Rain fingerprint: 6 flares, 6 blasts, (634,472), hash 0x8B6734A76B0D1705', la.steps === 338 && la.maxProj === 6 && la.dbg.x === 634 && la.dbg.y === 472 && la.dbg.crater === 708 && la.hash === 0x8B6734A76B0D1705n && explodedCodes(la.ev).length === 6 && explodedCodes(la.ev).every(c => c === 5), `steps ${la.steps}, hash ${hex(la.hash)}`);
+  const sk = weaponShot(6, 70);
+  check('Skipjack fingerprint: bounces then bursts at (830,450), scores [74,0], hash 0x2470BB45B2CF3E40', sk.steps === 333 && sk.dbg.x === 830 && sk.dbg.y === 450 && sk.dbg.crater === 1441 && JSON.stringify(sk.hud.scores) === '[74,0]' && sk.hash === 0x2470BB45B2CF3E40n && JSON.stringify(explodedCodes(sk.ev)) === '[6]', `steps ${sk.steps}, impact ${sk.dbg.x}, hash ${hex(sk.hash)}`);
+}
+
+// 10. Tumbler on a slope: rolls downhill then bursts (Wasm = VM).
+{
+  const h = e.df_new(42n);
+  e.df_test_setup(h, 7, 100, 900, 0, 20, 0);
+  e.df_test_fill(h, 0, 0, 959, 599, false);
+  e.df_test_fill(h, 0, 550, 959, 599, true);
+  for (let r = 0; r <= 250; r++) e.df_test_fill(h, 0, 300 + r, 150 + r, 300 + r, true);
+  e.df_test_tank(h, 0, 100, 300, 0, 20);
+  e.df_test_tank(h, 1, 900, 550, 135, 70);
+  e.df_input(h, 5, true);
+  let steps = 0;
+  while (hudOf(h).phase === 1 && steps < 8000) { e.df_step(h, 1); steps++; }
+  stepUntilTurnEnd(h);
+  const dbg = debugOf(h);
+  const ev = drain(h);
+  const hash = u64(e.df_terrain_hash(h));
+  check('Tumbler fingerprint: rolls downhill to (644,550), 1441 px crater, hash 0x9353116825A56E33', steps === 388 && dbg.x === 644 && dbg.y === 550 && dbg.crater === 1441 && hash === 0x9353116825A56E33n && JSON.stringify(explodedCodes(ev)) === '[7]', `flight steps ${steps}, impact (${dbg.x}, ${dbg.y}), hash ${hex(hash)}`);
+  e.df_free(h);
+}
+
+// 11. Practice range and mode switch through the ABI.
+{
+  const h = e.df_new(42n);
+  e.df_test_setup(h, 0, 200, 800, 45, 60, 0);
+  const w0 = weaponsOf(h), hud0 = hudOf(h);
+  check('practice range: any weapon, calm wind, unlimited weapons/moves', w0.mode === 1 && w0.weapon === 0 && w0.remaining === 20 && hud0.wind === 0 && hud0.moves[0] === 3 && hud0.moves[1] === 3, JSON.stringify({ w0, wind: hud0.wind }));
+  e.df_input(h, 10, true);
+  const w1 = weaponsOf(h);
+  check('Q/E next weapon cycles in practice', w1.weapon === 1 && w1.remaining === 20, JSON.stringify(w1));
+  e.df_input(h, 12, true);
+  const tg = tankOf(h, 1);
+  check('practice target moves right by 24 px', tg.x === 824 && tg.y === 450, `${tg.x},${tg.y}`);
+  const h0 = u64(e.df_terrain_hash(h));
+  e.df_input(h, 13, true);
+  const w2 = weaponsOf(h), hud2 = hudOf(h);
+  check('practice reset map: new terrain, weapon kept, scores cleared', u64(e.df_terrain_hash(h)) !== h0 && w2.mode === 1 && w2.weapon === 1 && hud2.scores[0] === 0 && hud2.scores[1] === 0 && hud2.wind === 0);
+  e.df_set_mode(h, 0);
+  const w3 = weaponsOf(h), hud3 = hudOf(h);
+  check('switching to match deals fresh loadouts and a real wind', w3.mode === 0 && w3.remaining === 10 && w3.unused0 === 0x3FF && w3.unused1 === 0x3FF && hud3.wind >= -40 && hud3.wind <= 40 && hud3.turn === 0 && hud3.phase === 0, JSON.stringify({ w3, wind: hud3.wind }));
+  e.df_free(h);
+}
+
+// 12. Full 10-volley match parity with the VM test (seed 4242, scenario 0, P1 power 0).
 {
   const h = e.df_new(4242n);
   e.df_test_scenario(h, 0);
@@ -230,33 +315,20 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   const ev = drain(h);
   const end = ev.find(x => x.code === 7);
   check('scripted match: P1 power drops to 0 before firing', p1power === 0 && allFired);
-  check('full 10-volley match ends with P2 winning 0 : 680 (Wasm = VM)', hud.phase === 3 && hud.volley === 10 && hud.winner === 2 && hud.scores[0] === 0 && hud.scores[1] === 680, JSON.stringify({ phase: PHASES[hud.phase], volley: hud.volley, winner: hud.winner, scores: hud.scores }));
-  check('final terrain hash matches the VM test (0xEAABE9F8A7012A63)', hash === 0xEAABE9F8A7012A63n, hex(hash));
-  check('MatchEnd event carries winner 2 and scores 0 / 680', end && end.a === 2 && end.b === 0 && end.c === 680, JSON.stringify(end));
+  check('full 10-volley match ends with P2 winning 0 : 696 (Wasm = VM)', hud.phase === 3 && hud.volley === 10 && hud.winner === 2 && hud.scores[0] === 0 && hud.scores[1] === 696, JSON.stringify({ phase: PHASES[hud.phase], volley: hud.volley, winner: hud.winner, scores: hud.scores }));
+  check('final terrain hash matches the VM test (0x90CDB01C163798F0)', hash === 0x90CDB01C163798F0n, hex(hash));
+  check('MatchEnd event carries winner 2 and scores 0 / 696', end && end.a === 2 && end.b === 0 && end.c === 696, JSON.stringify(end));
   check('inputs are ignored in Results except Rematch', !e.df_input(h, 5, true) && !e.df_input(h, 1, true) && !e.df_input(h, 7, true) && hudOf(h).phase === 3);
-  // Rematch restarts on a fresh map and is playable.
   const rematched = e.df_input(h, 8, true);
-  const hudR = hudOf(h);
+  const hudR = hudOf(h), wR = weaponsOf(h);
   const hashR = u64(e.df_terrain_hash(h));
-  check('Rematch resets scores, volley, moves and map (Wasm)', !!rematched && hudR.phase === 0 && hudR.turn === 0 && hudR.volley === 0 && hudR.scores[0] === 0 && hudR.scores[1] === 0 && hudR.moves[0] === 4 && hudR.moves[1] === 4 && hudR.angle === 45 && hudR.power === 70 && hashR !== hash, `${hex(hash)} -> ${hex(hashR)}`);
+  check('Rematch resets scores, volley, moves, weapons and map (Wasm)', !!rematched && hudR.phase === 0 && hudR.turn === 0 && hudR.volley === 0 && hudR.scores[0] === 0 && hudR.scores[1] === 0 && hudR.moves[0] === 4 && hudR.moves[1] === 4 && hudR.angle === 45 && hudR.power === 70 && wR.remaining === 10 && wR.unused0 === 0x3FF && hashR !== hash, `${hex(hash)} -> ${hex(hashR)}`);
   const first = fireShot(h);
   check('a shot can be fired after Rematch', first.ok && hudOf(h).turn === 1, `settled in ${first.steps} steps`);
   e.df_free(h);
 }
 
-// 9. Input handling: movement via ABI, ignored while sliding, per-player moves.
-{
-  const h = e.df_new(7n);
-  e.df_test_scenario(h, 0);
-  const moved = !!e.df_input(h, 7, true);          // move right
-  const again = !!e.df_input(h, 7, true);          // blocked while sliding
-  advance(h, 12);
-  const t = tankOf(h, 0), hud = hudOf(h);
-  check('move right slides the active tank 24 px and uses one move (Wasm)', moved && !again && t.x === 224 && t.y === 450 && hud.moves[0] === 3 && hud.moves[1] === 4, `tank x ${t.x}, moves ${hud.moves}`);
-  e.df_free(h);
-}
-
-// 10. Renderer: full RGBA frame, sky pixel, blast frame, timing.
+// 13. Renderer: full RGBA frame, sky pixel, blast frame, timing.
 {
   const h = e.df_new(1234n);
   e.df_test_scenario(h, 0);

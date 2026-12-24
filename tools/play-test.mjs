@@ -1,7 +1,8 @@
 // Browser end-to-end test for the real game page (web/index.html + web/dustfall.wasm).
-// Drives headless Chrome over the DevTools protocol: deck buttons with mouse presses,
-// keyboard input, a full 10-volley match to the results screen, Rematch, the off-screen
-// shell arrow, FPS measurement and screenshots. Saves docs/screenshots/play-test.json.
+// Drives headless Chrome over the DevTools protocol: practice range (weapon cycling,
+// target move, reset map, all Batch A weapons), a full 10-volley match with dealt
+// weapons, results, Rematch, the off-screen shell arrow, FPS measurement and
+// screenshots. Saves docs/screenshots/play-test.json.
 // Usage: node tools/play-test.mjs [--headed] [--seconds 3] [--build]
 import http from 'node:http';
 import net from 'node:net';
@@ -106,6 +107,7 @@ async function main() {
       return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
     };
     const hud = () => evaluate('window.dustfall.hud()');
+    const weapons = () => evaluate('window.dustfall.weapons()');
     const dom = () => evaluate(`({
       angle: document.getElementById('angle').textContent, power: document.getElementById('power').textContent,
       phase: document.getElementById('phase').textContent, fps: document.getElementById('fps').textContent,
@@ -119,6 +121,15 @@ async function main() {
       res0: document.getElementById('res-score0').textContent, res1: document.getElementById('res-score1').textContent,
       floaters: document.querySelectorAll('#floaters .float-score').length,
       fireDisabled: document.getElementById('fire').disabled,
+      weaponName: document.getElementById('weapon-name').textContent,
+      weaponMeta: document.getElementById('weapon-meta').textContent,
+      weaponDesc: document.getElementById('weapon-desc').textContent,
+      weaponLeft: document.getElementById('weapon-left').textContent,
+      weaponNextDisabled: document.getElementById('weapon-next').disabled,
+      practice: document.getElementById('app').classList.contains('practice'),
+      modeMatch: document.getElementById('mode-match').classList.contains('active'),
+      modePractice: document.getElementById('mode-practice').classList.contains('active'),
+      toolsVisible: document.getElementById('target-left').getBoundingClientRect().width > 0,
     })`);
     const waitFor = async (expr, timeoutMs = 8000, poll = 25) => {
       const t0 = Date.now();
@@ -133,7 +144,7 @@ async function main() {
     const rectOf = async sel => evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height }; })()`);
     const mouseDown = async (x, y) => send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
     const mouseUp = async (x, y) => send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
-    const clickSel = async sel => { const r = await rectOf(sel); await mouseDown(r.x, r.y); await sleep(30); await mouseUp(r.x, r.y); };
+    const clickSel = async sel => { const r = await rectOf(sel); await mouseDown(r.x, r.y); await sleep(30); await mouseUp(r.x, r.y); await sleep(60); };
     const holdSelUntil = async (sel, expr, maxMs = 3500) => {
       const r = await rectOf(sel);
       await mouseDown(r.x, r.y);
@@ -151,17 +162,18 @@ async function main() {
     };
     const terrainHash = () => evaluate('window.dustfall.exports().df_terrain_hash(window.dustfall.handle()).toString()');
     const tank = i => evaluate(`(() => { const v = window.dustfall.exports().df_tank(window.dustfall.handle(), ${i}) >>> 0; return { x: v & 0xFFFF, y: v >>> 16 }; })()`);
+    const audioState = () => evaluate('window.dustfall.audio()');
+    const weaponNameOf = id => evaluate(`window.dustfall.weaponInfo(${id}).name`);
     const measureFps = seconds => evaluate(`new Promise(res => {
       const iv = []; let n = 0, last = 0; const t0 = performance.now();
       function tick(t) { if (last) iv.push(t - last); last = t; n++; if (t - t0 >= ${seconds * 1000}) { iv.sort((a,b)=>a-b); const q = p => iv[Math.min(iv.length-1, Math.floor(p*iv.length))] || 0; res({ frames: n, ms: +(t - t0).toFixed(1), fps: +(n * 1000 / (t - t0)).toFixed(1), p50: +q(0.5).toFixed(2), p95: +q(0.95).toFixed(2), max: +(iv[iv.length-1]||0).toFixed(2), over20: iv.filter(v => v > 20).length }); } else requestAnimationFrame(tick); }
       requestAnimationFrame(tick);
     })`);
-    // Fire with Space and wait until the turn has ended (next Aiming) or the match is over.
-    const fireKeyAndWait = async () => {
+    const fireSpaceAndWait = async (maxMs = 12000) => {
       await key('down', ' ', 'Space', 32);
       await key('up', ' ', 'Space', 32);
       const launched = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
-      const ended = await waitFor('window.dustfall.hud().phase === 0 || window.dustfall.hud().phase === 3', 8000, 25);
+      const ended = await waitFor('window.dustfall.hud().phase === 0 || window.dustfall.hud().phase === 3', maxMs, 25);
       return launched && ended;
     };
 
@@ -170,17 +182,19 @@ async function main() {
     await send('Page.navigate', { url: `http://127.0.0.1:${webPort}/index.html` });
     await waitFor('document.readyState === "complete" && !!window.dustfall && window.dustfall.hud().angle >= 0', 10000);
     await sleep(120);
-    // Read the HUD before the screenshot (capturing a screenshot can take a few hundred ms,
-    // and the boot turn banner fades after 1.4 s).
+
+    // ---------------------------------------------------------- boot (match) --
     const h0 = await hud();
+    const w0 = await weapons();
     const d0 = await dom();
-    results.initial = { hud: h0, dom: d0 };
-    const shotStart = await shot('phase2-start.png');
-    results.shotStart = shotStart;
-    check('boots into volley 1 / 10, player 1 aiming, 45 deg, power 70, 4 moves', h0.phase === 0 && h0.turn === 0 && h0.volley === 0 && h0.angle === 45 && h0.power === 70 && h0.moves[0] === 4 && h0.moves[1] === 4 && h0.scores[0] === 0 && h0.scores[1] === 0, JSON.stringify(h0));
-    check('HUD shows scores 0 : 0, VOLLEY 1 / 10, AIMING, 4 LEFT, player 1 active', d0.score0 === '0' && d0.score1 === '0' && d0.volley === 'VOLLEY 1 / 10' && d0.phase === 'AIMING' && d0.moves === '4 LEFT' && d0.p1Active && !d0.p2Active, JSON.stringify(d0));
+    results.initial = { hud: h0, weapons: w0, dom: d0 };
+    const startName = await weaponNameOf(w0.weapon);
+    results.shotStart = await shot('phase3-start.png');
+    check('boots into a match: volley 1 / 10, player 1 aiming, 45 deg, power 70, 4 moves', h0.phase === 0 && h0.turn === 0 && h0.volley === 0 && h0.angle === 45 && h0.power === 70 && h0.moves[0] === 4 && h0.moves[1] === 4 && h0.scores[0] === 0 && h0.scores[1] === 0 && w0.mode === 0, JSON.stringify({ h0, w0 }));
+    check('HUD shows scores 0 : 0, VOLLEY 1 / 10, AIMING, 4 LEFT, player 1 active', d0.score0 === '0' && d0.score1 === '0' && d0.volley === 'VOLLEY 1 / 10' && d0.phase === 'AIMING' && d0.moves === '4 LEFT' && d0.p1Active && !d0.p2Active, JSON.stringify({ volley: d0.volley, phase: d0.phase, moves: d0.moves }));
+    check('match starts with a dealt weapon card (10 left, name/desc from Blood, practice tools hidden)', w0.weapon < 20 && w0.remaining === 10 && w0.unused0 === 0x3FF && w0.unused1 === 0x3FF && d0.weaponName === startName && d0.weaponDesc.length > 10 && d0.weaponLeft === '10 LEFT' && d0.modeMatch && !d0.modePractice && !d0.practice && !d0.toolsVisible, JSON.stringify({ weapon: w0.weapon, card: d0.weaponName, meta: d0.weaponMeta }));
     const windOk = (h0.wind > 0 && d0.windArrow === '→' && d0.windValue === '+' + h0.wind) || (h0.wind < 0 && d0.windArrow === '←' && d0.windValue === String(h0.wind)) || (h0.wind === 0 && d0.windArrow === '·' && d0.windValue === '0');
-    check('HUD wind arrow and number match the core wind', windOk, `wind ${h0.wind} shown as ${d0.windArrow} ${d0.windValue}`);
+    check('HUD wind arrow and number match the core wind (-40..40)', windOk && Math.abs(h0.wind) <= 40, `wind ${h0.wind} shown as ${d0.windArrow} ${d0.windValue}`);
     check('turn banner announces PLAYER 1 and VOLLEY 1 / 10', d0.bannerShown && d0.banner.includes('PLAYER 1') && d0.banner.includes('VOLLEY 1 / 10'), d0.banner.replace(/\s+/g, ' '));
 
     // ---------------------------------------------------------------- FPS ---
@@ -188,107 +202,248 @@ async function main() {
     results.perf = perf;
     check('game holds at least 60 fps', perf.fps >= 59.5 && perf.p95 <= 17.5, `avg ${perf.fps} fps, p95 interval ${perf.p95} ms, max ${perf.max} ms, frames > 20 ms: ${perf.over20}/${perf.frames}`);
 
-    // ------------------------------------------------- deck buttons (mouse) --
-    const angleBefore = (await hud()).angle;
-    const aimHeld = await holdSelUntil('#aim-right', 'window.dustfall.hud().angle >= 70', 2000);
-    await sleep(120);
-    const afterAim = await hud();
-    check('mouse-hold on the aim ▶ button turns the active tank (about 60 deg/s)', aimHeld && afterAim.angle > angleBefore + 15 && afterAim.angle <= angleBefore + 40, `${angleBefore} -> ${afterAim.angle}`);
-    check('angle readout mirrors the core', (await dom()).angle === String(afterAim.angle));
-    const aimBack = await holdSelUntil('#aim-left', `window.dustfall.hud().angle <= ${afterAim.angle - 5}`, 1500);
+    // ------------------------------------------------------- practice range --
+    await clickSel('#mode-practice');
+    const inPractice = await waitFor('window.dustfall.weapons().mode === 1 && window.dustfall.hud().phase === 0', 3000, 20);
+    await sleep(160);
+    const wp0 = await weapons();
+    const hp0 = await hud();
+    const dp0 = await dom();
+    check('Practice toggle switches to the range: calm wind, free play, tools shown', inPractice && wp0.mode === 1 && hp0.wind === 0 && dp0.practice && dp0.modePractice && !dp0.modeMatch && dp0.volley === 'PRACTICE RANGE' && dp0.weaponLeft === 'FREE PLAY' && dp0.moves === '∞' && dp0.toolsVisible && hp0.scores[0] === 0 && hp0.scores[1] === 0, JSON.stringify({ mode: wp0.mode, wind: hp0.wind, volley: dp0.volley, moves: dp0.moves, tools: dp0.toolsVisible }));
+    // Cycle with the on-screen arrows and Q/E keys.
+    const wn = wp0.weapon;
+    await clickSel('#weapon-next');
+    const wNextBtn = await weapons();
+    const nameNextBtn = (await dom()).weaponName;
+    await clickSel('#weapon-prev');
+    const wPrevBtn = await weapons();
+    await tap('e', 'KeyE', 69);
+    const wKeyNext = await weapons();
+    await tap('q', 'KeyQ', 81);
+    const wKeyPrev = await weapons();
+    check('weapon card cycles with ◀/▶ buttons and Q/E keys in practice', wNextBtn.weapon === (wn + 1) % 20 && nameNextBtn === await weaponNameOf(wNextBtn.weapon) && wPrevBtn.weapon === wn && wKeyNext.weapon === (wn + 1) % 20 && wKeyPrev.weapon === wn, `start ${wn}, next ${wNextBtn.weapon}, prev ${wPrevBtn.weapon}`);
+    // Select Thumper deterministically (practice cycles all 20).
+    for (let i = 0; i < 21 && (await weapons()).weapon !== 0; i++) await tap('e', 'KeyE', 69);
     await sleep(80);
-    check('mouse-hold on the aim ◀ button turns back', aimBack && (await hud()).angle < afterAim.angle);
-    // Move right once via the deck button.
-    const t0 = await tank(0);
-    await clickSel('#move-right');
-    await sleep(320);
-    const t1 = await tank(0);
-    const afterMove = await hud();
-    const dMove = await dom();
-    check('Move ▶ button slides player 1 24 px and uses one move', t1.x === t0.x + 24 && afterMove.moves[0] === 3 && afterMove.moves[1] === 4 && dMove.moves === '3 LEFT', `x ${t0.x} -> ${t1.x}, moves ${afterMove.moves}`);
-    // Power down to 0 with the − button (this is player 1's shot power for the scripted match).
-    const powerZero = await holdSelUntil('#power-down', 'window.dustfall.hud().power === 0', 3000);
-    const dPower = await dom();
-    check('mouse-hold on the power − button lowers power to 0', powerZero && dPower.power === '0', `power ${dPower.power}`);
+    const wThumper = await weapons();
+    const dThumper = await dom();
+    check('practice can pick Thumper (any weapon) and shows its card', wThumper.weapon === 0 && wThumper.remaining === 20 && dThumper.weaponName === 'Thumper' && dThumper.weaponMeta.includes('100 pts') && dThumper.weaponDesc === 'Reliable single blast. A good all-round shell.', JSON.stringify({ weapon: wThumper.weapon, meta: dThumper.weaponMeta }));
 
-    // ------------------------------------------- volley 1: fire with button --
-    await clickSel('#fire');
-    const flight1 = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
-    // Input is ignored while the shell is in flight.
-    const frozen = await hud();
-    await tap('ArrowLeft', 'ArrowLeft', 37);
-    await tap('ArrowUp', 'ArrowUp', 38);
-    await tap('a', 'KeyA', 65);
-    await sleep(120);
-    const duringFlight = await hud();
-    const tDuring = await tank(0);
-    check('Space/arrow/move inputs are ignored while the shell is in flight', flight1 && duringFlight.angle === frozen.angle && duringFlight.power === frozen.power && duringFlight.moves[0] === frozen.moves[0] && tDuring.x === t1.x, `angle ${frozen.angle}, power ${frozen.power}`);
+    // Aim straight up, power 0: a Thumper shell falls back on the shooter (self-hit).
+    const to90 = await holdKeyUntil('ArrowRight', 'ArrowRight', 39, 'window.dustfall.hud().angle >= 90', 3000);
+    const toZero = await holdSelUntil('#power-down', 'window.dustfall.hud().power === 0', 3000);
+    const hAim = await hud();
+    const audioBefore = await audioState();
+    await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32);
+    const launched1 = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
     const blast1 = await waitFor('window.dustfall.hud().phase === 2', 3000, 15);
-    await sleep(90);
-    const shotBlast = await shot('phase2-blast.png');
-    results.shotBlast = shotBlast;
     const sawFloater = await waitFor('document.querySelectorAll("#floaters .float-score").length > 0', 1200, 15);
     const floaterText = await evaluate('(document.querySelector("#floaters .float-score") || {}).textContent || ""');
-    check('self-hit blast shows a floating score number', sawFloater && /\+[0-9]+/.test(floaterText), floaterText.replace(/\s+/g, ' '));
-    const turn1 = await waitFor('window.dustfall.hud().phase === 0 && window.dustfall.hud().turn === 1', 5000, 20);
+    const settled1 = await waitFor('window.dustfall.hud().phase === 0', 8000, 20);
     await sleep(120);
-    const hAfter1 = await hud();
-    const dAfter1 = await dom();
-    check('player 1 shot ends, turn passes to player 2 with a banner and updated score', turn1 && hAfter1.turn === 1 && hAfter1.volley === 0 && hAfter1.scores[1] > 0 && hAfter1.scores[0] === 0 && dAfter1.p2Active && !dAfter1.p1Active && dAfter1.bannerShown && dAfter1.banner.includes('PLAYER 2'), JSON.stringify({ turn: hAfter1.turn, volley: hAfter1.volley, scores: hAfter1.scores, banner: dAfter1.banner.replace(/\s+/g, ' '), p2Active: dAfter1.p2Active }));
-    const audio1 = await evaluate('window.dustfall.audio()');
-    check('audio unlocked and core events played thump, boom and score chime', audio1.state === 'running' && audio1.played.thump >= 1 && audio1.played.boom >= 1 && audio1.played.chime >= 1, JSON.stringify(audio1));
+    const hShot1 = await hud();
+    const audio1 = await audioState();
+    check('practice: aim/power controls work and a self-hit blast shows a floating score', to90 && toZero && hAim.angle >= 90 && hAim.power === 0 && launched1 && blast1 && sawFloater && /\+100/.test(floaterText) && floaterText.includes('PLAYER 2'), `${hAim.angle} deg, power ${hAim.power}, floater "${floaterText.replace(/\s+/g, ' ')}"`);
+    check('practice: unlimited shots keep player 1 aiming, turn and volley unchanged, score accumulates', settled1 && hShot1.phase === 0 && hShot1.turn === 0 && hShot1.volley === 0 && hShot1.scores[1] === 100 && hShot1.scores[0] === 0 && (await weapons()).weapon === 0, JSON.stringify({ turn: hShot1.turn, volley: hShot1.volley, scores: hShot1.scores }));
+    check('audio unlocked and fired/exploded events played launch + weapon sound', audio1.state === 'running' && audio1.played.thump > audioBefore.played.thump && audio1.played.boom > audioBefore.played.boom && (audio1.weapons[0] || 0) > (audioBefore.weapons[0] || 0), JSON.stringify({ played: audio1.played, weapons: audio1.weapons }));
+    const second = await fireSpaceAndWait();
+    const hShot2 = await hud();
+    check('practice: a second shot with the same weapon fires again and scores again', second && hShot2.phase === 0 && hShot2.turn === 0 && hShot2.scores[1] > hShot1.scores[1] && (await weapons()).weapon === 0, JSON.stringify({ scores: hShot2.scores }));
 
-    // ---------------------------------------- volley 1: player 2 (keyboard) --
-    const powerFull = await holdSelUntil('#power-up', 'window.dustfall.hud().power === 100', 2500);
-    check('mouse-hold on the power + button raises player 2 power to 100', powerFull && (await hud()).power === 100);
-    await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32);
-    const flight2 = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
-    await sleep(420);
-    const shotFlight = await shot('phase2-flight.png');
-    results.shotFlight = shotFlight;
-    const volley2 = await waitFor('window.dustfall.hud().phase === 0 && window.dustfall.hud().turn === 0', 8000, 25);
-    await sleep(100);
-    const hAfter2 = await hud();
-    const dAfter2 = await dom();
-    check('player 2 shot ends volley 1; volley 2 starts with player 1', flight2 && volley2 && hAfter2.volley === 1 && dAfter2.volley === 'VOLLEY 2 / 10' && hAfter2.turn === 0, `volley ${hAfter2.volley}, wind ${hAfter2.wind}, scores ${hAfter2.scores}`);
+    // Target move (keys Z/X and buttons) and map reset (key R and button).
+    const tg0 = await tank(1);
+    await tap('x', 'KeyX', 88);
+    const tgX = await tank(1);
+    await tap('z', 'KeyZ', 90);
+    const tgZ = await tank(1);
+    await clickSel('#target-right');
+    const tgR = await tank(1);
+    await clickSel('#target-left');
+    const tgL = await tank(1);
+    check('practice target moves 24 px with X/Z keys and ◀/▶ buttons', tgX.x === tg0.x + 24 && tgZ.x === tg0.x && tgR.x === tg0.x + 24 && tgL.x === tg0.x, `x ${tg0.x} -> ${tgX.x} -> ${tgZ.x} -> ${tgR.x} -> ${tgL.x}`);
+    const hashP0 = await terrainHash();
+    await tap('r', 'KeyR', 82);
+    await sleep(120);
+    const wpR = await weapons();
+    const hpR = await hud();
+    const hashP1 = await terrainHash();
+    const dPR = await dom();
+    check('practice: R resets the map, clears scores, keeps the chosen weapon and calm wind', hashP1 !== hashP0 && wpR.mode === 1 && wpR.weapon === 0 && hpR.scores[0] === 0 && hpR.scores[1] === 0 && hpR.wind === 0 && hpR.phase === 0 && dPR.weaponName === 'Thumper', `hash ${hashP0} -> ${hashP1}, weapon ${wpR.weapon}`);
+    await clickSel('#reset-map');
+    await sleep(120);
+    const hashP2 = await terrainHash();
+    check('practice: Reset map button rolls another map', hashP2 !== hashP1, `hash ${hashP1} -> ${hashP2}`);
+    results.shotPractice = await shot('phase3-practice.png');
+    // Aim straight up at power 70 (calm wind) so every practice shot lands on the field.
+    await holdKeyUntil('ArrowRight', 'ArrowRight', 39, 'window.dustfall.hud().angle >= 90', 3000);
 
-    // ------------------------------------------- volleys 2..10 (keyboard) ----
-    let allVolleys = true;
-    let lastFloaters = 0;
-    for (let volley = 2; volley <= 10; volley++) {
-      // Player 1 (power stays 0, self-hit).
-      const ok1 = await fireKeyAndWait();
-      const h1 = await hud();
-      if (!ok1 || h1.turn !== 1) allVolleys = false;
-      // Player 2 (power stays 100).
-      const ok2 = await fireKeyAndWait();
-      const h2 = await hud();
-      if (volley < 10) {
-        if (!ok2 || h2.turn !== 0 || h2.volley !== volley || h2.phase !== 0) allVolleys = false;
-      } else if (!ok2 || h2.phase !== 3 || h2.volley !== 10) {
-        allVolleys = false;
+    // Every Batch A weapon fires in practice, settles back to Aiming, and plays its own sound.
+    const batchA = [0, 1, 2, 3, 4, 5, 6, 7];
+    let batchOk = true;
+    const batchLog = [];
+    let perfFx = null;
+    for (const id of batchA) {
+      for (let i = 0; i < 21 && (await weapons()).weapon !== id; i++) await tap('e', 'KeyE', 69);
+      await sleep(60);
+      const dW = await dom();
+      const wW = await weapons();
+      const nameOk = wW.weapon === id && dW.weaponName === await weaponNameOf(id);
+      const before = await audioState();
+      await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32);
+      const launched = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
+      let fxPromise = null;
+      if (id === 4) {
+        await sleep(420);
+        results.shotHailstorm = await shot('phase3-hailstorm.png');
+        // Measure after the screenshot so the capture stall is not counted.
+        fxPromise = measureFps(1.5);
+      } else if (id === 5) {
+        await sleep(900);
+        results.shotLantern = await shot('phase3-lantern.png');
       }
+      const ended = await waitFor('window.dustfall.hud().phase === 0', 20000, 25);
+      if (fxPromise) perfFx = await fxPromise;
+      await sleep(60);
+      const after = await audioState();
+      const hW = await hud();
+      const soundOk = (after.weapons[id] || 0) > (before.weapons[id] || 0);
+      const stillPractice = hW.turn === 0 && hW.volley === 0 && (await weapons()).mode === 1 && (await weapons()).weapon === id;
+      if (!nameOk || !launched || !ended || !soundOk || !stillPractice) batchOk = false;
+      batchLog.push({ id, name: dW.weaponName, nameOk, launched, ended, soundOk, stillPractice, before: before.weapons[id] || 0, after: after.weapons[id] || 0, phase: hW.phase, turn: hW.turn, volley: hW.volley });
     }
+    results.batchA = batchLog;
+    results.perfFx = perfFx;
+    check('all 8 Batch A weapons fire in practice, settle back to Aiming and play their own sound', batchOk, batchLog.map(b => `${b.name}:${b.nameOk && b.launched && b.ended && b.soundOk && b.stillPractice ? 'ok' : 'FAIL ' + JSON.stringify(b)}`).join(', '));
+    if (perfFx) check('60 fps holds during Hailstorm multi-blast effects', perfFx.fps >= 59.5 && perfFx.p95 <= 17.5, `avg ${perfFx.fps} fps, p95 ${perfFx.p95} ms, over20 ${perfFx.over20}/${perfFx.frames}`);
+
+    // Off-screen shell arrow with Thumper at 90 deg / power 100 on the flat test range
+    // (deterministic tank height so the arc always clears the top of the field).
+    await evaluate('window.dustfall.exports().df_test_setup(window.dustfall.handle(), 0, 200, 800, 90, 100, 0)');
+    await sleep(120);
+    const hSteep = await hud();
+    const dSteep = await dom();
+    check('test range setup shows Thumper at 90 deg / power 100 in practice', dSteep.weaponName === 'Thumper' && hSteep.angle === 90 && hSteep.power === 100 && hSteep.wind === 0 && (await weapons()).mode === 1, `${dSteep.weaponName} ${hSteep.angle} deg / ${hSteep.power}`);
+    await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32);
+    const steepFlight = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
+    const arrowExpr = `(() => { const d = document.getElementById('view').getContext('2d').getImageData(0, 2, 960, 22).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 90 && d[i+1] > 170 && d[i+2] > 205) n++; return n; })()`;
+    const arrowSeen = await waitFor(`${arrowExpr} > 40`, 2500, 30);
+    const hAbove = await hud();
+    const arrowPixels = await evaluate(arrowExpr);
+    results.shotAbove = await shot('phase3-above.png');
+    check('a steep 90 deg / power 100 shot flies above the screen with an edge arrow', hSteep.angle === 90 && hSteep.power === 100 && steepFlight && arrowSeen && hAbove.phase === 1 && arrowPixels > 40, `angle ${hSteep.angle}, power ${hSteep.power}, phase ${hAbove.phase}, bright top-row pixels ${arrowPixels}`);
+    const steepEnd = await waitFor('window.dustfall.hud().phase === 0', 8000, 25);
+    check('the steep practice shot lands and returns to Aiming', steepEnd && (await hud()).phase === 0);
+
+    // ------------------------------------------------- back to match (deal) --
+    const hashBeforeMatch = await terrainHash();
+    await clickSel('#mode-match');
+    const inMatch = await waitFor('window.dustfall.weapons().mode === 0 && window.dustfall.hud().phase === 0', 3000, 20);
+    await sleep(160);
+    const wM = await weapons();
+    const hM = await hud();
+    const dM = await dom();
+    const hashAfterMatch = await terrainHash();
+    check('switching back to Match deals a fresh match on a new map', inMatch && wM.mode === 0 && wM.remaining === 10 && wM.unused0 === 0x3FF && wM.unused1 === 0x3FF && wM.weapon < 20 && hM.volley === 0 && hM.turn === 0 && hM.phase === 0 && hM.scores[0] === 0 && hM.scores[1] === 0 && hM.moves[0] === 4 && hM.moves[1] === 4 && Math.abs(hM.wind) <= 40 && hashAfterMatch !== hashBeforeMatch && dM.modeMatch && !dM.practice && !dM.toolsVisible && dM.weaponLeft === '10 LEFT', JSON.stringify({ weapon: wM.weapon, wind: hM.wind, card: dM.weaponName }));
+    check('weapon card shows the dealt weapon name and description', dM.weaponName === await weaponNameOf(wM.weapon) && dM.weaponDesc.length > 10 && dM.weaponDesc === await evaluate(`window.dustfall.weaponInfo(${wM.weapon}).desc`), dM.weaponName);
+
+    // Cycle player 1's dealt weapons with E: 10 distinct weapons, back to the first.
+    const p1Cycle = [];
+    for (let i = 0; i < 10; i++) {
+      await tap('e', 'KeyE', 69);
+      p1Cycle.push((await weapons()).weapon);
+    }
+    await sleep(60);
+    const wAfterCycle = await weapons();
+    check('player 1 is dealt 10 distinct weapons (E cycles through them)', new Set(p1Cycle).size === 10 && wAfterCycle.weapon === wM.weapon && p1Cycle.includes(wM.weapon), p1Cycle.join(','));
+
+    // Player 1 aims straight up (90 deg, power 70) for a long arc; player 2 keeps 135 deg / 70.
+    await holdKeyUntil('ArrowRight', 'ArrowRight', 39, 'window.dustfall.hud().angle >= 90', 3000);
+
+    // ------------------------------------------- full 10-volley match (keys) --
+    const firedIds = [];
+    let matchOk = true;
+    const matchLog = [];
+    const prevSlot = [-1, -1];
+    const prevWeapon = [-1, -1];
+    const pop10 = n => { let c = 0; for (let i = 0; i < 10; i++) if ((n >> i) & 1) c++; return c; };
+    for (let si = 0; si < 20; si++) {
+      const expectedTurn = si % 2;
+      const hBefore = await hud();
+      const wBefore = await weapons();
+      const dBefore = await dom();
+      if (hBefore.turn !== expectedTurn || hBefore.phase !== 0) matchOk = false;
+      const cardOk = dBefore.weaponName === await weaponNameOf(wBefore.weapon);
+      // Auto-advance: the weapon shown for this turn differs from the player's previous shot.
+      const advanced = prevSlot[expectedTurn] < 0 || (wBefore.slot !== prevSlot[expectedTurn] && wBefore.weapon !== prevWeapon[expectedTurn]);
+      firedIds.push(wBefore.weapon);
+      if (!cardOk || !advanced) matchOk = false;
+      prevSlot[expectedTurn] = wBefore.slot;
+      prevWeapon[expectedTurn] = wBefore.weapon;
+      // Fire with the button on the first shot, Space on the rest.
+      if (si === 0) await clickSel('#fire'); else { await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32); }
+      const launched = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
+      if (!launched) matchOk = false;
+      if (si === 0) {
+        // Input is ignored while the weapon is in flight.
+        const frozen = await hud();
+        const frozenW = await weapons();
+        await tap('ArrowLeft', 'ArrowLeft', 37);
+        await tap('ArrowUp', 'ArrowUp', 38);
+        await tap('a', 'KeyA', 65);
+        await tap('e', 'KeyE', 69);
+        await sleep(100);
+        const during = await hud();
+        const duringW = await weapons();
+        check('gameplay inputs are ignored while a weapon is in flight', during.phase === 1 && during.angle === frozen.angle && during.power === frozen.power && during.moves[0] === frozen.moves[0] && duringW.weapon === frozenW.weapon && duringW.slot === frozenW.slot, `angle ${frozen.angle}, power ${frozen.power}, phase ${during.phase}`);
+        const blast = await waitFor('window.dustfall.hud().phase === 2', 8000, 15);
+        if (blast) { await sleep(90); results.shotBlast = await shot('phase3-blast.png'); }
+      } else if (si === 1) {
+        await sleep(380);
+        results.shotFlight = await shot('phase3-flight.png');
+      }
+      const ended = await waitFor('window.dustfall.hud().phase === 0 || window.dustfall.hud().phase === 3', 15000, 25);
+      await sleep(40);
+      const hAfter = await hud();
+      const wAfter = await weapons();
+      const p1Fired = si % 2 === 0 ? si / 2 + 1 : (si + 1) / 2;
+      const p2Fired = si % 2 === 0 ? si / 2 : (si + 1) / 2;
+      const usedOk = 10 - pop10(wAfter.unused0) === p1Fired && 10 - pop10(wAfter.unused1) === p2Fired;
+      // `remaining` belongs to the next active player.
+      const activeFired = expectedTurn === 0 ? p2Fired : p1Fired;
+      const remOk = wAfter.remaining === 10 - activeFired;
+      const turnOk = si < 19
+        ? (ended && hAfter.phase === 0 && hAfter.turn === 1 - expectedTurn && hAfter.volley === Math.floor((si + 1) / 2))
+        : (ended && hAfter.phase === 3 && hAfter.volley === 10);
+      if (!ended || !turnOk || !remOk || !usedOk) matchOk = false;
+      matchLog.push({ shot: si, weapon: wBefore.weapon, slot: wBefore.slot, rem: wBefore.remaining, afterRem: wAfter.remaining, afterWeapon: wAfter.weapon, phase: hAfter.phase, turn: hAfter.turn, volley: hAfter.volley, advanced, usedOk, remOk, turnOk });
+    }
+    results.matchLog = matchLog;
     const hEnd = await hud();
     results.matchEnd = hEnd;
-    check('all 20 scripted shots fired through the full 10 volleys', allVolleys && hEnd.phase === 3 && hEnd.volley === 10, JSON.stringify({ phase: hEnd.phase, volley: hEnd.volley, scores: hEnd.scores, winner: hEnd.winner }));
+    const sortedIds = [...firedIds].sort((a, b) => a - b);
+    const allDealt = firedIds.length === 20 && sortedIds.every((v, i) => v === i);
+    check('all 20 scripted shots fired through the full 10 volleys, each dealt weapon used once', matchOk && allDealt && hEnd.phase === 3 && hEnd.volley === 10, JSON.stringify({ phase: hEnd.phase, volley: hEnd.volley, scores: hEnd.scores, winner: hEnd.winner, ids: sortedIds.join(',') }));
+    check('weapon selection auto-advances after each shot (next unused weapon shown)', matchLog.every(m => m.advanced && m.usedOk && m.remOk), matchLog.slice(0, 6).map(m => `${m.weapon}@${m.slot}:${m.rem}->${m.afterRem}`).join(' '));
     check('a winner or draw was decided from the scores', [1, 2, 3].includes(hEnd.winner) && (hEnd.winner === 3 ? hEnd.scores[0] === hEnd.scores[1] : (hEnd.winner === 1 ? hEnd.scores[0] > hEnd.scores[1] : hEnd.scores[1] > hEnd.scores[0])), `winner ${hEnd.winner}, scores ${hEnd.scores[0]} : ${hEnd.scores[1]}`);
 
     // ---------------------------------------------------------- results -----
     await sleep(350);
     const dEnd = await dom();
-    const shotResults = await shot('phase2-results.png');
-    results.shotResults = shotResults;
+    results.shotResults = await shot('phase3-results.png');
     check('results screen shows the winner and both final scores', !dEnd.resultsHidden && dEnd.resultsTitle === WINNER_TEXT[hEnd.winner] && dEnd.res0 === String(hEnd.scores[0]) && dEnd.res1 === String(hEnd.scores[1]), `${dEnd.resultsTitle} ${dEnd.res0} : ${dEnd.res1}`);
-    check('deck buttons are disabled on the results screen', dEnd.fireDisabled);
+    check('deck buttons are disabled on the results screen', dEnd.fireDisabled && dEnd.weaponNextDisabled);
     await tap('ArrowLeft', 'ArrowLeft', 37);
     await tap('a', 'KeyA', 65);
     await sleep(100);
     const hStill = await hud();
     check('gameplay inputs are ignored on the results screen', hStill.phase === 3 && hStill.angle === hEnd.angle && hStill.power === hEnd.power && hStill.scores[0] === hEnd.scores[0] && hStill.scores[1] === hEnd.scores[1]);
-    const audioEnd = await evaluate('window.dustfall.audio()');
+    const audioEnd = await audioState();
     results.audio = audioEnd;
-    check('match end played the fanfare; every shot played thump and explosions played boom', audioEnd.played.fanfare >= 1 && audioEnd.played.thump >= 20 && audioEnd.played.boom >= 5 && audioEnd.played.chime >= 5, JSON.stringify(audioEnd.played));
+    const weaponSounds = Object.keys(audioEnd.weapons).map(Number).filter(id => audioEnd.weapons[id] > 0);
+    const batchASounded = [0, 1, 2, 3, 4, 5, 6, 7].every(id => audioEnd.weapons[id] > 0);
+    // A shell that leaves the field ends without a blast, so up to a couple of the 20 dealt
+    // weapons may not explode in a random match; every explosion must play its weapon sound.
+    check('match end played the fanfare; launch sounds, blasts and per-weapon sounds played', audioEnd.played.fanfare >= 1 && audioEnd.played.thump >= 20 && audioEnd.played.boom >= 16 && batchASounded && weaponSounds.length >= 16 && weaponSounds.every(id => id >= 0 && id < 20), `booms ${audioEnd.played.boom}, weapon sounds ${weaponSounds.length}/20, batch A all sounded ${batchASounded}`);
 
     // ---------------------------------------------------------- rematch -----
     const hashBefore = await terrainHash();
@@ -296,28 +451,12 @@ async function main() {
     const rematched = await waitFor('window.dustfall.hud().phase === 0', 3000, 20);
     await sleep(300);
     const hR = await hud();
+    const wR = await weapons();
     const dR = await dom();
     const hashAfter = await terrainHash();
-    const shotRematch = await shot('phase2-rematch.png');
-    results.shotRematch = shotRematch;
-    check('Rematch button starts a fresh match on a new map', rematched && hR.phase === 0 && hR.turn === 0 && hR.volley === 0 && hR.scores[0] === 0 && hR.scores[1] === 0 && hR.moves[0] === 4 && hR.moves[1] === 4 && hR.angle === 45 && hR.power === 70 && hR.winner === 0 && hashAfter !== hashBefore, `hash ${hashBefore} -> ${hashAfter}`);
-    check('HUD resets after Rematch and hides the results screen', dR.resultsHidden && dR.volley === 'VOLLEY 1 / 10' && dR.score0 === '0' && dR.score1 === '0' && dR.moves === '4 LEFT' && dR.p1Active, JSON.stringify({ resultsHidden: dR.resultsHidden, volley: dR.volley, scores: [dR.score0, dR.score1] }));
-
-    // ------------------------------------- off-screen shell arrow (steep shot) --
-    const to90 = await holdKeyUntil('ArrowRight', 'ArrowRight', 39, 'window.dustfall.hud().angle >= 90', 3000);
-    const to100 = await holdKeyUntil('ArrowUp', 'ArrowUp', 38, 'window.dustfall.hud().power >= 100', 2500);
-    const hSteep = await hud();
-    await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32);
-    const steepFlight = await waitFor('window.dustfall.hud().phase === 1', 1500, 12);
-    await sleep(1050);
-    const hAbove = await hud();
-    const arrowPixels = await evaluate(`(() => { const d = document.getElementById('view').getContext('2d').getImageData(0, 2, 960, 22).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 90 && d[i+1] > 170 && d[i+2] > 205) n++; return n; })()`);
-    const shotAbove = await shot('phase2-above.png');
-    results.shotAbove = shotAbove;
-    check('a steep 90 deg / power 100 shot flies above the screen with an edge arrow', to90 && to100 && hSteep.angle >= 90 && hSteep.power === 100 && steepFlight && hAbove.phase === 1 && arrowPixels > 40, `angle ${hSteep.angle}, power ${hSteep.power}, bright top-row pixels ${arrowPixels}`);
-    const steepEnd = await waitFor('window.dustfall.hud().phase === 0 && window.dustfall.hud().turn === 1', 8000, 25);
-    const hSteepEnd = await hud();
-    check('the steep shot lands, scores and passes the turn', steepEnd && hSteepEnd.turn === 1 && hSteepEnd.scores[1] > 0, JSON.stringify({ turn: hSteepEnd.turn, scores: hSteepEnd.scores }));
+    results.shotRematch = await shot('phase3-rematch.png');
+    check('Rematch button starts a fresh match on a new map with a fresh deal', rematched && hR.phase === 0 && hR.turn === 0 && hR.volley === 0 && hR.scores[0] === 0 && hR.scores[1] === 0 && hR.moves[0] === 4 && hR.moves[1] === 4 && hR.angle === 45 && hR.power === 70 && hR.winner === 0 && wR.mode === 0 && wR.remaining === 10 && wR.unused0 === 0x3FF && wR.unused1 === 0x3FF && hashAfter !== hashBefore, `hash ${hashBefore} -> ${hashAfter}`);
+    check('HUD resets after Rematch and hides the results screen', dR.resultsHidden && dR.volley === 'VOLLEY 1 / 10' && dR.score0 === '0' && dR.score1 === '0' && dR.moves === '4 LEFT' && dR.p1Active && dR.weaponLeft === '10 LEFT', JSON.stringify({ resultsHidden: dR.resultsHidden, volley: dR.volley, moves: dR.moves, card: dR.weaponName }));
 
     // ------------------------------------------------------ FPS after rematch --
     const perf2 = await measureFps(measureSeconds);

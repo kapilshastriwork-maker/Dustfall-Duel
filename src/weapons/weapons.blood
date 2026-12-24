@@ -1,0 +1,174 @@
+/// Weapon data: every weapon is a row of numbers plus one shared behaviour tag.
+/// The match/projectile code only dispatches on `behaviour` and reads parameters
+/// from here; there are no per-weapon checks in the simulation loop.
+///
+/// Behaviour parameter meanings (p1..p6):
+///   SPLIT   p1 count, p2 spread (px/s), p3 min vy (px/s), p4 pattern (0 fan, 1 scatter), p5 max vy (px/s)
+///   FLARE   p1 count, p2 spread (px/s), p3 min vy (px/s), p4 max vy (px/s), p5 fuse (steps)
+///   BOUNCE  p1 bounces, p2 restitution %, p3 min speed to keep bouncing (px/s)
+///   ROLL    p1 max roll steps, p2 stop slope (px over 8 px), p3 speed cap (px/s), p4 accel per slope px
+///   TUNNEL  p1 tunnel radius (px), p2 tunnel length (px), p3 speed kept %   [Batch B]
+///   TERRAIN p1 op (0 scoop, 1 mud, 2 pillar), p2 width, p3 height           [Batch B]
+///   LIQUID  p1 droplets, p2 max roll steps, p3 speed cap                    [Batch C]
+///   BEAM    p1 delay steps, p2 beam half width, p3 beam length              [Batch C]
+///   CHAIN   p1 chain range (px), p2 max links                               [Batch C]
+///   HOMING  p1 steer accel (px/s^2), p2 steer steps                         [Batch C]
+///   KNOCKBACK p1 push radius (px), p2 push distance (px)                    [Batch C]
+///   VORTEX  p1 pull radius (px), p2 tank pull (px), p3 dirt radius (px)     [Batch C]
+///   ECHO    p1 delay steps                                                  [Batch C]
+///   METEOR  p1 delay steps, p2 strike radius (px)                           [Batch C]
+namespace dustfall.weapons
+
+pub const WEAPON_COUNT: u32 = 20
+
+// Behaviour tags (shared behaviours; see the header for their parameters).
+pub const BEH_BLAST: u8 = 0
+pub const BEH_SPLIT: u8 = 1
+pub const BEH_FLARE: u8 = 2
+pub const BEH_BOUNCE: u8 = 3
+pub const BEH_ROLL: u8 = 4
+pub const BEH_TUNNEL: u8 = 5
+pub const BEH_TERRAIN: u8 = 6
+pub const BEH_LIQUID: u8 = 7
+pub const BEH_BEAM: u8 = 8
+pub const BEH_CHAIN: u8 = 9
+pub const BEH_HOMING: u8 = 10
+pub const BEH_KNOCKBACK: u8 = 11
+pub const BEH_VORTEX: u8 = 12
+pub const BEH_ECHO: u8 = 13
+pub const BEH_METEOR: u8 = 14
+
+// Weapon ids (also the colour ids in dustfall.palette and the sound ids in web/audio.js).
+pub const W_THUMPER: u8 = 0
+pub const W_BIG_ANVIL: u8 = 1
+pub const W_PINPOINT: u8 = 2
+pub const W_TRIDENT: u8 = 3
+pub const W_HAILSTORM: u8 = 4
+pub const W_LANTERN_RAIN: u8 = 5
+pub const W_SKIPJACK: u8 = 6
+pub const W_TUMBLER: u8 = 7
+pub const W_MOLE: u8 = 8
+pub const W_SCOOP: u8 = 9
+pub const W_MUDSLINGER: u8 = 10
+pub const W_SPIRE: u8 = 11
+pub const W_CINDER_FLOW: u8 = 12
+pub const W_SKY_LANCE: u8 = 13
+pub const W_ARC_COIL: u8 = 14
+pub const W_SEEKER: u8 = 15
+pub const W_SHOVE: u8 = 16
+pub const W_VORTEX: u8 = 17
+pub const W_ECHO: u8 = 18
+pub const W_METEOR_CALL: u8 = 19
+
+@derive(Copy)
+pub struct Stats {
+    /// Maximum points one blast of this weapon can score.
+    pub points: u16
+    /// Maximum total points this weapon can score for one player in one turn.
+    pub cap: u16
+    /// Blast / crater radius in pixels.
+    pub radius: u16
+    /// Points fall off linearly to zero at this distance from the tank hitbox.
+    pub score_radius: u16
+    /// Colour id (palette).
+    pub color: u8
+    /// Sound recipe id (web/audio.js).
+    pub sound: u8
+    /// Number of sparks per blast.
+    pub sparks: u8
+    /// Shared behaviour tag.
+    pub behaviour: u8
+    pub p1: i32
+    pub p2: i32
+    pub p3: i32
+    pub p4: i32
+    pub p5: i32
+    pub p6: i32
+}
+
+/// Weapon table. Weapons from later batches currently run as plain blasts with their
+/// own numbers, colours and sounds until their behaviour handler lands.
+pub fn stats(id: u8) -> Stats {
+    match id {
+        0 => Stats { points: 100, cap: 100, radius: 34, score_radius: 60, color: 0, sound: 0, sparks: 64, behaviour: BEH_BLAST, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },        // Thumper
+        1 => Stats { points: 80, cap: 80, radius: 54, score_radius: 78, color: 1, sound: 1, sparks: 80, behaviour: BEH_BLAST, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },          // Big Anvil
+        2 => Stats { points: 150, cap: 150, radius: 16, score_radius: 34, color: 2, sound: 2, sparks: 40, behaviour: BEH_BLAST, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },        // Pinpoint
+        3 => Stats { points: 60, cap: 120, radius: 26, score_radius: 48, color: 3, sound: 3, sparks: 32, behaviour: BEH_SPLIT, p1: 3, p2: 150, p3: 30, p4: 0, p5: 0, p6: 0 },       // Trident
+        4 => Stats { points: 30, cap: 120, radius: 18, score_radius: 36, color: 4, sound: 4, sparks: 20, behaviour: BEH_SPLIT, p1: 8, p2: 220, p3: 40, p4: 1, p5: 130, p6: 0 },    // Hailstorm
+        5 => Stats { points: 35, cap: 105, radius: 22, score_radius: 40, color: 5, sound: 5, sparks: 14, behaviour: BEH_FLARE, p1: 6, p2: 45, p3: 20, p4: 90, p5: 300, p6: 0 },     // Lantern Rain
+        6 => Stats { points: 80, cap: 80, radius: 30, score_radius: 56, color: 6, sound: 6, sparks: 44, behaviour: BEH_BOUNCE, p1: 3, p2: 40, p3: 55, p4: 0, p5: 0, p6: 0 },       // Skipjack
+        7 => Stats { points: 85, cap: 85, radius: 30, score_radius: 56, color: 7, sound: 7, sparks: 40, behaviour: BEH_ROLL, p1: 360, p2: 1, p3: 260, p4: 45, p5: 0, p6: 0 },      // Tumbler
+        8 => Stats { points: 60, cap: 60, radius: 20, score_radius: 44, color: 8, sound: 8, sparks: 40, behaviour: BEH_BLAST, p1: 13, p2: 240, p3: 70, p4: 0, p5: 0, p6: 0 },      // Mole (placeholder blast until Batch B)
+        9 => Stats { points: 70, cap: 70, radius: 58, score_radius: 70, color: 9, sound: 9, sparks: 56, behaviour: BEH_BLAST, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },         // Scoop (placeholder)
+        10 => Stats { points: 50, cap: 50, radius: 46, score_radius: 58, color: 10, sound: 10, sparks: 56, behaviour: BEH_BLAST, p1: 1, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },      // Mudslinger (placeholder)
+        11 => Stats { points: 55, cap: 55, radius: 28, score_radius: 50, color: 11, sound: 11, sparks: 44, behaviour: BEH_BLAST, p1: 2, p2: 30, p3: 96, p4: 0, p5: 0, p6: 0 },    // Spire (placeholder)
+        12 => Stats { points: 25, cap: 100, radius: 14, score_radius: 30, color: 12, sound: 12, sparks: 12, behaviour: BEH_BLAST, p1: 10, p2: 160, p3: 140, p4: 0, p5: 0, p6: 0 }, // Cinder Flow (placeholder)
+        13 => Stats { points: 90, cap: 90, radius: 26, score_radius: 50, color: 13, sound: 13, sparks: 64, behaviour: BEH_BLAST, p1: 80, p2: 14, p3: 420, p4: 0, p5: 0, p6: 0 }, // Sky Lance (placeholder)
+        14 => Stats { points: 70, cap: 100, radius: 20, score_radius: 44, color: 14, sound: 14, sparks: 48, behaviour: BEH_BLAST, p1: 220, p2: 3, p3: 0, p4: 0, p5: 0, p6: 0 },   // Arc Coil (placeholder)
+        15 => Stats { points: 75, cap: 75, radius: 28, score_radius: 54, color: 15, sound: 15, sparks: 48, behaviour: BEH_BLAST, p1: 220, p2: 240, p3: 0, p4: 0, p5: 0, p6: 0 }, // Seeker (placeholder)
+        16 => Stats { points: 60, cap: 60, radius: 40, score_radius: 60, color: 16, sound: 16, sparks: 56, behaviour: BEH_BLAST, p1: 160, p2: 40, p3: 0, p4: 0, p5: 0, p6: 0 },  // Shove (placeholder)
+        17 => Stats { points: 65, cap: 65, radius: 44, score_radius: 60, color: 17, sound: 17, sparks: 56, behaviour: BEH_BLAST, p1: 170, p2: 36, p3: 80, p4: 0, p5: 0, p6: 0 }, // Vortex (placeholder)
+        18 => Stats { points: 70, cap: 140, radius: 32, score_radius: 56, color: 18, sound: 18, sparks: 56, behaviour: BEH_BLAST, p1: 30, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },   // Echo (placeholder)
+        19 => Stats { points: 100, cap: 100, radius: 58, score_radius: 80, color: 19, sound: 19, sparks: 72, behaviour: BEH_BLAST, p1: 120, p2: 26, p3: 0, p4: 0, p5: 0, p6: 0 }, // Meteor Call (placeholder)
+        _ => Stats { points: 0, cap: 0, radius: 0, score_radius: 0, color: 20, sound: 20, sparks: 0, behaviour: BEH_BLAST, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0 },
+    }
+}
+
+pub fn name(id: u8) -> str {
+    match id {
+        0 => "Thumper"
+        1 => "Big Anvil"
+        2 => "Pinpoint"
+        3 => "Trident"
+        4 => "Hailstorm"
+        5 => "Lantern Rain"
+        6 => "Skipjack"
+        7 => "Tumbler"
+        8 => "Mole"
+        9 => "Scoop"
+        10 => "Mudslinger"
+        11 => "Spire"
+        12 => "Cinder Flow"
+        13 => "Sky Lance"
+        14 => "Arc Coil"
+        15 => "Seeker"
+        16 => "Shove"
+        17 => "Vortex"
+        18 => "Echo"
+        19 => "Meteor Call"
+        _ => "Unknown"
+    }
+}
+
+pub fn description(id: u8) -> str {
+    match id {
+        0 => "Reliable single blast. A good all-round shell."
+        1 => "Wide, heavy blast with a big crater but fewer points."
+        2 => "Tiny, precise blast. Direct hits score the most."
+        3 => "Splits into three shells at the top of its arc."
+        4 => "Bursts into eight bomblets at the top of its arc."
+        5 => "Releases six slow drifting flares that burst on impact or when their fuse ends."
+        6 => "Bounces off the ground up to three times before bursting."
+        7 => "Rolls downhill on first contact, then bursts when it stops."
+        8 => "Tunnels through dirt before bursting."
+        9 => "Carves a wide scoop of dirt out of the ground."
+        10 => "Splashes a mound of fresh dirt onto the target."
+        11 => "Raises a pillar of dirt under the impact point."
+        12 => "Splashes burning liquid that flows downhill and ignites."
+        13 => "Calls a vertical energy beam down on the impact point."
+        14 => "Chains lightning between tanks near the impact."
+        15 => "Weakly homes toward the enemy tank in flight."
+        16 => "Blast with a strong sideways shove on nearby tanks."
+        17 => "Implodes, pulling nearby tanks and dirt toward the center."
+        18 => "Explodes, then explodes a second time after a short delay."
+        19 => "Marks a strike zone; a meteor lands there after a short delay."
+        _ => ""
+    }
+}
+
+/// True when this weapon's behaviour is implemented (later-batch weapons run as blasts).
+pub fn is_placeholder(id: u8) -> bool {
+    let b = stats(id).behaviour
+    b == BEH_TUNNEL || b == BEH_TERRAIN || b == BEH_LIQUID || b == BEH_BEAM || b == BEH_CHAIN
+        || b == BEH_HOMING || b == BEH_KNOCKBACK || b == BEH_VORTEX || b == BEH_ECHO || b == BEH_METEOR
+}

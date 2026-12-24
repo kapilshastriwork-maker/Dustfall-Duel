@@ -1,7 +1,7 @@
 // Thin browser host for the Dustfall Duel Blood/Wasm core.
 // It owns no game rules: it maps keys and deck buttons to df_input, converts
 // elapsed time into whole 120 Hz steps, blits the Blood-rendered RGBA frame,
-// plays sounds for core events, and mirrors the HUD state Blood reports.
+// plays sounds for core events, and mirrors the HUD and weapon state Blood reports.
 
 import { createAudio } from './audio.js';
 
@@ -11,16 +11,28 @@ const MAX_STEPS_PER_FRAME = 8;
 const PHASE_NAMES = ['AIMING', 'IN FLIGHT', 'SETTLING', 'RESULTS'];
 const WINNER_TEXT = { 1: 'PLAYER 1 WINS', 2: 'PLAYER 2 WINS', 3: 'DRAW' };
 const WINNER_CLASS = { 1: 'p1', 2: 'p2', 3: 'draw' };
+// HUD swatch colours, mirroring src/core/palette.blood (presentation only).
+const SWATCH = [
+  '#ffac48', '#ff7040', '#aaf5ff', '#96ff78', '#70b4ff', '#ffd870', '#ff78c8', '#be84ff',
+  '#d6965c', '#ffe896', '#b07a54', '#a096e6', '#ff5c34', '#7ce8ff', '#8e98ff', '#78ffc0',
+  '#fff6ac', '#de5cff', '#f5ebff', '#ff5448',
+];
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');
 const ctx = canvas.getContext('2d', { alpha: false });
 const el = {
+  app: $('app'),
   angle: $('angle'), power: $('power'), powerBar: $('power-bar'), phase: $('phase'), fps: $('fps'),
   toast: $('toast'), error: $('error'), score: [$('score0'), $('score1')], card: [$('card-p1'), $('card-p2')],
   volley: $('volley'), windbox: $('windbox'), windArrow: $('wind-arrow'), windValue: $('wind-value'),
   movesLeft: $('moves-left'), banner: $('banner'), floaters: $('floaters'), results: $('results'),
   resultsTitle: $('results-title'), resScore: [$('res-score0'), $('res-score1')], rematch: $('rematch'),
+  modeMatch: $('mode-match'), modePractice: $('mode-practice'),
+  weaponName: $('weapon-name'), weaponMeta: $('weapon-meta'), weaponDesc: $('weapon-desc'),
+  weaponDot: $('weapon-dot'), weaponLeft: $('weapon-left'),
+  weaponBtns: [$('weapon-prev'), $('weapon-next')],
+  toolBtns: [$('target-left'), $('target-right'), $('reset-map')],
   hold: [...document.querySelectorAll('#deck .btn.hold')],
   moveBtns: [$('move-left'), $('move-right')],
   fireBtn: $('fire'),
@@ -31,6 +43,7 @@ const audio = createAudio();
 let ex = null;
 let handle = 0n;
 let ptr = 0;
+let textPtr = 0;
 let image = null;
 let memBuffer = null;
 let audioUnlocked = false;
@@ -51,9 +64,42 @@ const hud = {
   angle: -1, power: -1, phase: -1, turn: -1, volley: -1, wind: 999,
   moves: [-1, -1], scores: [-1, -1], winner: -1, moving: false,
 };
+const wep = { weapon: -1, mode: -1, slot: -1, remaining: -1, controls: '' };
+const weaponCache = new Map();
+const decoder = new TextDecoder('utf-8');
+
+function readText(fn, id) {
+  const n = fn(id, textPtr, 256);
+  if (!n) return '';
+  return decoder.decode(new Uint8Array(ex.memory.buffer, textPtr, n));
+}
+
+function weaponInfo(id) {
+  let info = weaponCache.get(id);
+  if (info) return info;
+  const v = ex.df_weapon_stats(id);
+  info = {
+    id,
+    name: readText(ex.df_weapon_name, id),
+    desc: readText(ex.df_weapon_desc, id),
+    points: Number(v & 255n),
+    cap: Number((v >> 8n) & 255n),
+    radius: Number((v >> 16n) & 255n),
+    scoreRadius: Number((v >> 24n) & 255n),
+    color: Number((v >> 32n) & 31n),
+    sound: Number((v >> 37n) & 31n),
+    sparks: Number((v >> 42n) & 255n),
+    behaviour: Number((v >> 50n) & 15n),
+  };
+  weaponCache.set(id, info);
+  return info;
+}
 
 // Action codes shared with src/core/sim.blood and src/app/exports.blood.
-const KEY_ACTIONS = { ArrowLeft: 1, ArrowRight: 2, ArrowUp: 3, ArrowDown: 4, Space: 5, KeyA: 6, KeyD: 7 };
+const KEY_ACTIONS = {
+  ArrowLeft: 1, ArrowRight: 2, ArrowUp: 3, ArrowDown: 4, Space: 5, KeyA: 6, KeyD: 7,
+  KeyQ: 9, KeyE: 10, KeyZ: 11, KeyX: 12, KeyR: 13,
+};
 const held = new Set();
 
 function fail(err) {
@@ -81,6 +127,20 @@ function rematch() {
   sendInput(8, true);
 }
 
+function setMode(mode) {
+  if (!ex || !handle) return;
+  if (hud.phase === 1 || hud.phase === 2) return;
+  unlockAudio();
+  ex.df_set_mode(handle, mode);
+  hideResults();
+  // Force every mirrored HUD bit to re-render on the next frame.
+  hud.phase = -1; hud.turn = -1; hud.volley = -1; hud.moving = -1;
+  hud.winner = -1; hud.angle = -1; hud.power = -1; hud.wind = 999;
+  hud.scores = [-1, -1]; hud.moves = [-1, -1];
+  wep.weapon = -1; wep.mode = -1; wep.slot = -1; wep.remaining = -1; wep.controls = '';
+  el.floaters.replaceChildren();
+}
+
 function onKeyDown(e) {
   if (!ex) return;
   // On the results screen Space / Enter trigger the Rematch button.
@@ -100,7 +160,7 @@ function onKeyDown(e) {
     held.add(action);
     sendInput(action, true);
   } else {
-    // Fire (5) and Move (6/7) are one-shot presses; the core acts on key-down.
+    // Fire (5), Move (6/7), weapon (9/10) and range tools (11..13) are one-shot presses.
     sendInput(action, true);
   }
 }
@@ -118,8 +178,8 @@ function releaseHeld() {
   held.clear();
 }
 
-// Deck buttons: hold buttons send down/up on pointer press/release; move and
-// fire are one-shot clicks. The core ignores anything it does not allow.
+// Deck buttons: hold buttons send down/up on pointer press/release; move, fire,
+// weapon and range buttons are one-shot clicks. The core ignores anything it does not allow.
 function wireButtons() {
   for (const btn of el.hold) {
     const action = Number(btn.dataset.action);
@@ -144,23 +204,32 @@ function wireButtons() {
     btn.addEventListener('lostpointercapture', release);
     btn.addEventListener('contextmenu', e => e.preventDefault());
   }
-  for (const btn of [...el.moveBtns, el.fireBtn]) {
+  for (const btn of [...el.moveBtns, ...el.weaponBtns, ...el.toolBtns, el.fireBtn]) {
     const action = Number(btn.dataset.action);
     btn.addEventListener('click', () => {
+      if (btn.disabled) return;
       unlockAudio();
       sendInput(action, true);
     });
   }
   el.rematch.addEventListener('click', rematch);
+  el.modeMatch.addEventListener('click', () => setMode(0));
+  el.modePractice.addEventListener('click', () => setMode(1));
 }
 
 // ------------------------------------------------------------------- HUD -----
 
 let bannerTimer = 0;
-function showBanner(turn, volley) {
-  el.banner.innerHTML = `PLAYER ${turn + 1}${turn === 1 ? '’S TURN' : ''}<span class="sub">VOLLEY ${volley + 1} / 10</span>`;
-  el.banner.classList.remove('p1', 'p2');
-  el.banner.classList.add(turn === 0 ? 'p1' : 'p2', 'show');
+function showBanner(turn, volley, practice) {
+  if (practice) {
+    el.banner.innerHTML = 'PRACTICE RANGE<span class="sub">PICK A WEAPON · TARGET Z / X · RESET R</span>';
+    el.banner.classList.remove('p1', 'p2');
+    el.banner.classList.add('practice', 'show');
+  } else {
+    el.banner.innerHTML = `PLAYER ${turn + 1}${turn === 1 ? '’S TURN' : ''}<span class="sub">VOLLEY ${volley + 1} / 10</span>`;
+    el.banner.classList.remove('p1', 'p2', 'practice');
+    el.banner.classList.add(turn === 0 ? 'p1' : 'p2', 'show');
+  }
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => el.banner.classList.remove('show'), 1400);
 }
@@ -183,9 +252,10 @@ function handleEvent(ev) {
   const a = Number((ev >> 8n) & 0xFFFFn);
   const b = Number((ev >> 24n) & 0xFFFFn);
   const c = Number((ev >> 40n) & 0xFFFFn);
-  audio.onEvent(code);
+  audio.onEvent(code, a, b, c);
   if (code === 4) addFloater(a, b, c);
-  else if (code === 5) showBanner(a, b);
+  else if (code === 5) showBanner(a, b, decodeWeapons(ex.df_weapons(handle)).mode === 1);
+  else if (code === 3 && decodeWeapons(ex.df_weapons(handle)).mode === 1) showBanner(0, 0, true);
 }
 
 function decodeHud(v) {
@@ -195,43 +265,106 @@ function decodeHud(v) {
     phase: Number((v >> 16n) & 7n),
     turn: Number((v >> 19n) & 1n),
     volley: Number((v >> 20n) & 15n),
-    wind: Number((v >> 24n) & 63n) - 32,
-    moves: [Number((v >> 30n) & 7n), Number((v >> 33n) & 7n)],
-    scores: [Number((v >> 36n) & 2047n), Number((v >> 47n) & 2047n)],
-    winner: Number((v >> 58n) & 3n),
-    moving: Number((v >> 60n) & 1n) === 1,
+    wind: Number((v >> 24n) & 127n) - 64,
+    moves: [Number((v >> 31n) & 7n), Number((v >> 34n) & 7n)],
+    scores: [Number((v >> 37n) & 2047n), Number((v >> 48n) & 2047n)],
+    winner: Number((v >> 59n) & 3n),
+    moving: Number((v >> 61n) & 1n) === 1,
   };
+}
+
+function decodeWeapons(v) {
+  return {
+    weapon: Number(v & 31n),
+    mode: Number((v >> 5n) & 1n),
+    slot: Number((v >> 6n) & 15n),
+    unused0: Number((v >> 10n) & 0x3FFn),
+    unused1: Number((v >> 20n) & 0x3FFn),
+    remaining: Number((v >> 30n) & 31n),
+  };
+}
+
+function refreshWeaponCard(id, mode) {
+  const practice = mode === 1;
+  if (id >= 20) {
+    el.weaponName.textContent = 'No weapons left';
+    el.weaponMeta.textContent = '—';
+    el.weaponDesc.textContent = '';
+    el.weaponDot.style.background = '#55506e';
+    return;
+  }
+  const info = weaponInfo(id);
+  el.weaponName.textContent = info.name;
+  const preview = info.behaviour >= 5 ? ' · preview' : '';
+  el.weaponMeta.textContent = `${info.points} pts · r${info.radius} · cap ${info.cap}${preview}`;
+  el.weaponDesc.textContent = info.desc;
+  el.weaponDot.style.background = SWATCH[info.color] || '#ffcf7a';
+  el.weaponDot.style.boxShadow = `0 0 8px ${SWATCH[info.color] || '#ffcf7a'}`;
 }
 
 function updateHud() {
   const h = decodeHud(ex.df_hud(handle));
+  const w = decodeWeapons(ex.df_weapons(handle));
+  const aiming = h.phase === 0 && !h.moving;
+  const practice = w.mode === 1;
+
+  if (w.mode !== wep.mode) {
+    wep.mode = w.mode;
+    el.app.classList.toggle('practice', practice);
+    el.modeMatch.classList.toggle('active', !practice);
+    el.modePractice.classList.toggle('active', practice);
+    if (practice) {
+      hud.volley = h.volley;
+      el.volley.textContent = 'PRACTICE RANGE';
+      el.card[0].classList.add('active');
+      el.card[1].classList.remove('active');
+    } else {
+      hud.volley = -1;
+    }
+  }
+  if (w.weapon !== wep.weapon || w.mode !== wep.mode) {
+    wep.weapon = w.weapon;
+    refreshWeaponCard(w.weapon, w.mode);
+  }
+  if (w.remaining !== wep.remaining) {
+    wep.remaining = w.remaining;
+    el.weaponLeft.textContent = practice ? 'FREE PLAY' : `${w.remaining} LEFT`;
+    el.weaponLeft.classList.toggle('empty', !practice && w.remaining === 0);
+  }
+  wep.slot = w.slot;
+
   if (h.angle !== hud.angle) { hud.angle = h.angle; el.angle.textContent = String(h.angle); }
   if (h.power !== hud.power) { hud.power = h.power; el.power.textContent = String(h.power); el.powerBar.style.width = h.power + '%'; }
   if (h.phase !== hud.phase) {
     hud.phase = h.phase;
     el.phase.textContent = PHASE_NAMES[h.phase] || '—';
     el.phase.dataset.phase = String(h.phase);
-    const aiming = h.phase === 0;
-    for (const b of el.hold) b.disabled = !aiming;
-    for (const b of el.moveBtns) b.disabled = !aiming || h.moving;
-    el.fireBtn.disabled = !aiming || h.moving;
     if (h.phase === 3) showResults(h); else hideResults();
   }
-  if (h.moving !== hud.moving) {
-    hud.moving = h.moving;
-    const canAct = hud.phase === 0 && !h.moving;
-    for (const b of el.moveBtns) b.disabled = !canAct;
-    el.fireBtn.disabled = !canAct;
+  const controls = `${h.phase}|${h.moving}|${w.weapon >= 20}|${w.mode}`;
+  if (controls !== wep.controls) {
+    wep.controls = controls;
+    const canMode = h.phase === 0 || h.phase === 3;
+    el.modeMatch.disabled = !canMode;
+    el.modePractice.disabled = !canMode;
+    for (const b of el.hold) b.disabled = !aiming;
+    for (const b of el.moveBtns) b.disabled = !aiming;
+    for (const b of el.weaponBtns) b.disabled = !aiming || w.weapon >= 20;
+    for (const b of el.toolBtns) b.disabled = !aiming || !practice;
+    el.fireBtn.disabled = !aiming || w.weapon >= 20;
   }
+  if (h.moving !== hud.moving) hud.moving = h.moving;
   if (h.turn !== hud.turn) {
     hud.turn = h.turn;
-    el.card[0].classList.toggle('active', h.turn === 0 && h.phase !== 3);
-    el.card[1].classList.toggle('active', h.turn === 1 && h.phase !== 3);
+    if (!practice || h.phase === 3) {
+      el.card[0].classList.toggle('active', h.turn === 0 && h.phase !== 3);
+      el.card[1].classList.toggle('active', h.turn === 1 && h.phase !== 3);
+    }
   }
   if (h.phase === 3 && (hud.turn !== -1)) { el.card[0].classList.remove('active'); el.card[1].classList.remove('active'); }
   if (h.volley !== hud.volley) {
     hud.volley = h.volley;
-    el.volley.textContent = `VOLLEY ${Math.min(h.volley + 1, 10)} / 10`;
+    if (!practice) el.volley.textContent = `VOLLEY ${Math.min(h.volley + 1, 10)} / 10`;
   }
   if (h.wind !== hud.wind) {
     hud.wind = h.wind;
@@ -245,8 +378,8 @@ function updateHud() {
   if (h.moves[0] !== hud.moves[0] || h.moves[1] !== hud.moves[1] || h.turn !== hud.turn || h.phase !== hud.phase) {
     hud.moves[0] = h.moves[0]; hud.moves[1] = h.moves[1];
     const left = h.moves[h.turn] ?? 0;
-    el.movesLeft.textContent = `${left} LEFT`;
-    el.movesLeft.classList.toggle('empty', left === 0);
+    el.movesLeft.textContent = practice ? '∞' : `${left} LEFT`;
+    el.movesLeft.classList.toggle('empty', !practice && left === 0);
   }
   if (h.winner !== hud.winner) hud.winner = h.winner;
 }
@@ -322,6 +455,8 @@ async function boot() {
 
   ptr = ex.blood_alloc(BYTES, 16) >>> 0;
   if (!ptr) throw new Error('blood_alloc failed for the pixel buffer');
+  textPtr = ex.blood_alloc(256, 1) >>> 0;
+  if (!textPtr) throw new Error('blood_alloc failed for the text buffer');
   refreshPixelView();
 
   wireButtons();
@@ -332,13 +467,15 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseHeld(); });
 
   updateHud();
-  showBanner(0, 0);
+  showBanner(0, 0, false);
 
   // Test/debug hooks only; the game does not depend on them.
   window.dustfall = {
     exports: () => ex,
     handle: () => handle,
     hud: () => ({ ...hud, moves: [...hud.moves], scores: [...hud.scores] }),
+    weapons: () => decodeWeapons(ex.df_weapons(handle)),
+    weaponInfo,
     fps: () => fpsShown,
     audio: () => audio.debug(),
   };

@@ -76,26 +76,39 @@ test "ballistics: gravity adds 5 px/s each step" {
     assert s.vy == 39321600
 }
 
-test "ballistics: wind pushes the shell sideways" {
+test "ballistics: wind pushes the shell sideways up to 40 px/s^2" {
     // Wind is a signed acceleration (+ blows right): 10 px/s^2 adds (10 * 65536) / 120 = 5461
-    // to vx (Q16.16 px/s) every step.
+    // to vx (Q16.16 px/s) every step; the maximum 40 px/s^2 adds 21845.
+    assert dustfall.field.WIND_MIN == -40 && dustfall.field.WIND_MAX == 40
     let t = dustfall.terrain.Terrain.flat(450)
     let still = dustfall.ballistics.Shell.launch(fp(200), fp(380), 45, 60, 0)
     let tail = dustfall.ballistics.Shell.launch(fp(200), fp(380), 45, 60, 10)
     let head = dustfall.ballistics.Shell.launch(fp(200), fp(380), 45, 60, -10)
+    let gale = dustfall.ballistics.Shell.launch(fp(200), fp(380), 45, 60, 40)
+    let storm = dustfall.ballistics.Shell.launch(fp(200), fp(380), 45, 60, -40)
     assert still.wind_step == 0 && tail.wind_step == 5461 && head.wind_step == -5461
+    assert gale.wind_step == 21845 && storm.wind_step == -21845
     let vx0 = still.vx
     let _ = tail.step(t)
     let _ = head.step(t)
+    let _ = gale.step(t)
+    let _ = storm.step(t)
     assert tail.vx == vx0 + 5461
     assert head.vx == vx0 - 5461
-    // Full flights: wind +10 lands 9 px right of calm, wind -10 lands 8 px left.
+    assert gale.vx == vx0 + 21845
+    assert storm.vx == vx0 - 21845
+    // Full flights: +10 lands 9 px right of calm, -10 lands 8 px left;
+    // +40 lands 35 px right, -40 lands 34 px left.
     let (x_still, y_still) = impact_xy(fly(mut still, t))
     let (x_tail, y_tail) = impact_xy(fly(mut tail, t))
     let (x_head, y_head) = impact_xy(fly(mut head, t))
+    let (x_gale, y_gale) = impact_xy(fly(mut gale, t))
+    let (x_storm, y_storm) = impact_xy(fly(mut storm, t))
     assert x_still == 641 && y_still == 450
     assert x_tail == 650 && y_tail == 450
     assert x_head == 633 && y_head == 450
+    assert x_gale == 676 && y_gale == 450
+    assert x_storm == 607 && y_storm == 450
 }
 
 test "ballistics: fast shell cannot tunnel through a 1 px wall" {

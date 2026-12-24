@@ -37,7 +37,7 @@ test "sim: firing launches one shell, emits Fired, Exploded and Turn" {
     assert g.moves_left[0] == 4 && g.moves_left[1] == 4
     assert g.input(dustfall.sim.INPUT_FIRE, true)
     assert g.phase == .InFlight
-    assert g.shell.active
+    assert g.projectiles[0].active
     assert g.shots_fired == 1
     // A second press while in flight is ignored.
     assert !g.input(dustfall.sim.INPUT_FIRE, true)
@@ -48,8 +48,9 @@ test "sim: firing launches one shell, emits Fired, Exploded and Turn" {
     assert dustfall.sim.event_c(ev) == 60
     assert g.pop_event() == 0
     let steps = run_until_aiming(mut g)
-    // 148 steps of flight, 54 steps of blast settle, 1 step to finish the turn.
-    assert steps == 203
+    // 149 steps of flight (the first tick only clears the spawn flag), 54 steps of blast
+    // settle, 1 step to finish the turn.
+    assert steps == 204
     assert g.phase == .Aiming
     assert g.turn == 1
     assert g.volley == 0
@@ -60,7 +61,7 @@ test "sim: firing launches one shell, emits Fired, Exploded and Turn" {
     assert g.scores[0] == 0 && g.scores[1] == 0
 }
 
-test "sim: scenario 0 emits Exploded (634, 450, 1847) then Turn to player 2" {
+test "sim: scenario 0 emits Exploded (634, 450, Thumper) then Turn to player 2" {
     let g = dustfall.sim.Game.new(42)
     assert g.load_scenario(0)
     let _ = g.fire()
@@ -73,7 +74,7 @@ test "sim: scenario 0 emits Exploded (634, 450, 1847) then Turn to player 2" {
     assert dustfall.sim.event_code(ev) == dustfall.sim.EVENT_EXPLODED
     assert dustfall.sim.event_a(ev) == 634
     assert dustfall.sim.event_b(ev) == 450
-    assert dustfall.sim.event_c(ev) == 1847
+    assert dustfall.sim.event_c(ev) == 0
     assert g.pop_event() == 0
     let _ = run_until_aiming(mut g)
     let ev2 = g.pop_event()

@@ -4,49 +4,67 @@ priv fn tank_at(x: i32, y: i32) -> dustfall.tank.Tank {
     dustfall.tank.Tank { x, y, aim: 45, power: 60, color: 0 }
 }
 
+/// Thumper-style blast points: 100 max, falloff radius 60.
+priv fn pts(x: i32, y: i32, t: dustfall.tank.Tank) -> u32 {
+    dustfall.scoring.blast_points(x, y, t, 100, 60)
+}
+
 test "scoring: direct hit on the hitbox scores 100" {
     let t = tank_at(500, 450)
     // Hitbox: x 474..526, y 421..450.
     assert dustfall.scoring.hitbox_distance(500, 435, t) == 0
-    assert dustfall.scoring.blast_points(500, 435, t) == 100
-    assert dustfall.scoring.blast_points(474, 421, t) == 100
-    assert dustfall.scoring.blast_points(526, 450, t) == 100
-    assert dustfall.scoring.blast_points(500, 449, t) == 100
+    assert pts(500, 435, t) == 100
+    assert pts(474, 421, t) == 100
+    assert pts(526, 450, t) == 100
+    assert pts(500, 449, t) == 100
     // (450, 460) is 24 px left of the hitbox and 10 px below it: distance 26 -> 56 points.
     assert dustfall.scoring.hitbox_distance(450, 460, t) == 26
-    assert dustfall.scoring.blast_points(450, 460, t) == 56
+    assert pts(450, 460, t) == 56
 }
 
 test "scoring: points fall linearly to zero at 60 px from the hitbox" {
     let t = tank_at(500, 450)
     // 30 px to the right of the hitbox edge (x = 526): distance 30 -> 50 points.
     assert dustfall.scoring.hitbox_distance(556, 440, t) == 30
-    assert dustfall.scoring.blast_points(556, 440, t) == 50
+    assert pts(556, 440, t) == 50
     // 30 px above the top edge (y = 421): distance 30 -> 50 points.
-    assert dustfall.scoring.blast_points(500, 391, t) == 50
+    assert pts(500, 391, t) == 50
     // 30 px left of the left edge (x = 474).
-    assert dustfall.scoring.blast_points(444, 450, t) == 50
+    assert pts(444, 450, t) == 50
     // 10 px below the ground contact row is 10 px from the hitbox bottom -> 83 points.
     assert dustfall.scoring.hitbox_distance(500, 460, t) == 10
-    assert dustfall.scoring.blast_points(500, 460, t) == 83
+    assert pts(500, 460, t) == 83
 }
 
 test "scoring: linear falloff boundary values" {
     let t = tank_at(500, 450)
     // Distances 0..60 map to floor(100 * (60 - d) / 60).
-    assert dustfall.scoring.blast_points(526, 450, t) == 100
-    assert dustfall.scoring.blast_points(527, 450, t) == 98
-    assert dustfall.scoring.blast_points(526 + 12, 450, t) == 80
-    assert dustfall.scoring.blast_points(526 + 30, 450, t) == 50
-    assert dustfall.scoring.blast_points(526 + 59, 450, t) == 1
-    assert dustfall.scoring.blast_points(526 + 60, 450, t) == 0
-    assert dustfall.scoring.blast_points(526 + 300, 450, t) == 0
+    assert pts(526, 450, t) == 100
+    assert pts(527, 450, t) == 98
+    assert pts(526 + 12, 450, t) == 80
+    assert pts(526 + 30, 450, t) == 50
+    assert pts(526 + 59, 450, t) == 1
+    assert pts(526 + 60, 450, t) == 0
+    assert pts(526 + 300, 450, t) == 0
     // Diagonal distances use the Euclidean distance to the rectangle corner.
     // (dx, dy) = (18, 24) -> 30 -> 50 points; (36, 48) -> 60 -> 0 points.
     assert dustfall.scoring.hitbox_distance(526 + 18, 421 - 24, t) == 30
-    assert dustfall.scoring.blast_points(526 + 18, 421 - 24, t) == 50
+    assert pts(526 + 18, 421 - 24, t) == 50
     assert dustfall.scoring.hitbox_distance(526 + 36, 421 - 48, t) == 60
-    assert dustfall.scoring.blast_points(526 + 36, 421 - 48, t) == 0
+    assert pts(526 + 36, 421 - 48, t) == 0
+}
+
+test "scoring: weapon max points and radius scale the blast" {
+    let t = tank_at(500, 450)
+    // Pinpoint-style: 150 max, falloff radius 34.
+    assert dustfall.scoring.blast_points(526, 450, t, 150, 34) == 150
+    assert dustfall.scoring.blast_points(526 + 17, 450, t, 150, 34) == 75
+    assert dustfall.scoring.blast_points(526 + 34, 450, t, 150, 34) == 0
+    // Big Anvil-style: 80 max, falloff radius 78.
+    assert dustfall.scoring.blast_points(526 + 39, 450, t, 80, 78) == 40
+    assert dustfall.scoring.blast_points(526 + 78, 450, t, 80, 78) == 0
+    // A zero radius never scores.
+    assert dustfall.scoring.blast_points(500, 450, t, 100, 0) == 0
 }
 
 test "scoring: match outcome" {

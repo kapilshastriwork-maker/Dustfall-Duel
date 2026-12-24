@@ -34,7 +34,7 @@
     overflow: hidden;
   }
   #app {
-    width: min(96vw, calc(74svh * 1.6));
+    width: min(96vw, calc(72svh * 1.6));
     min-width: 320px;
     display: flex;
     flex-direction: column;
@@ -42,10 +42,7 @@
   }
 
   /* ------------------------------------------------------------ top bar -- */
-  .topbar {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px 14px;
-    flex-wrap: wrap;
-  }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .logo {
     width: 28px; height: 28px; border-radius: 8px; flex: none;
@@ -53,7 +50,14 @@
                 linear-gradient(140deg, #ff9e58, #d23d7a 55%, #5b2ea6);
     box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2);
   }
-  h1 { margin: 0; font-size: clamp(14px, 1.7vw, 20px); letter-spacing: 0.16em; font-weight: 700; white-space: nowrap; }
+  h1 { margin: 0; font-size: clamp(14px, 1.6vw, 19px); letter-spacing: 0.16em; font-weight: 700; white-space: nowrap; }
+  .mode-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: rgba(255,255,255,0.04); }
+  .seg {
+    font: 700 11px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.08em;
+    color: var(--muted); background: transparent; border: 0; padding: 7px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .seg:hover { color: var(--text); }
+  .seg.active { background: rgba(143, 233, 255, 0.16); color: var(--cyan); }
 
   .scoreboard { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; justify-content: center; min-width: 0; }
   .player-card {
@@ -93,7 +97,7 @@
   }
   .windbox .label { font-size: 10px; letter-spacing: 0.16em; color: var(--muted); }
   #wind-arrow { font-size: 16px; line-height: 1; color: var(--muted); width: 1.1em; text-align: center; }
-  #wind-value { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 2.2ch; text-align: right; }
+  #wind-value { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 2.4ch; text-align: right; }
   .windbox.right #wind-arrow, .windbox.right #wind-value { color: var(--cyan); }
   .windbox.left #wind-arrow, .windbox.left #wind-value { color: var(--amber); }
 
@@ -112,7 +116,6 @@
   }
   #view { width: 100%; height: 100%; display: block; }
 
-  /* Transient turn banner (inside the field, fades away by itself). */
   #banner {
     position: absolute; top: 15%; left: 50%; transform: translate(-50%, -8px);
     padding: 0.75cqw 1.9cqw; border-radius: 99px;
@@ -124,9 +127,9 @@
   #banner.show { opacity: 1; transform: translate(-50%, 0); }
   #banner.p1 { color: var(--teal); border-color: rgba(86, 230, 216, 0.55); }
   #banner.p2 { color: var(--coral); border-color: rgba(255, 127, 158, 0.55); }
+  #banner.practice { color: var(--amber); border-color: rgba(255, 207, 122, 0.55); }
   #banner .sub { display: block; margin-top: 0.3cqw; font-size: 0.95cqw; letter-spacing: 0.22em; color: var(--muted); text-align: center; }
 
-  /* Floating score numbers. */
   #floaters { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .float-score {
     position: absolute; transform: translate(-50%, -50%);
@@ -144,7 +147,6 @@
     100% { opacity: 0; transform: translate(-50%, -230%) scale(1); }
   }
 
-  /* Results screen. */
   #results {
     position: absolute; inset: 0; display: grid; place-items: center;
     background: rgba(7, 6, 22, 0.74); z-index: 5;
@@ -191,7 +193,8 @@
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 14px;
-    padding: 8px 10px;
+    padding: 8px 10px 11px;
+    flex-wrap: wrap;
   }
   .group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .group .label {
@@ -201,7 +204,7 @@
   }
   .moves-left { color: var(--amber); letter-spacing: 0.1em; }
   .moves-left.empty { color: var(--pink); }
-  .stepper { display: flex; align-items: center; gap: 6px; height: 100%; }
+  .stepper { display: flex; align-items: center; gap: 6px; }
   .readout {
     font: 700 clamp(18px, 2.1vw, 26px)/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
     font-variant-numeric: tabular-nums; min-width: 2.3ch; text-align: center;
@@ -209,21 +212,34 @@
   .readout .unit { font-size: 0.6em; opacity: 0.75; margin-left: 1px; }
   .group.aim .readout { color: var(--amber); }
   .group.power .readout { color: var(--cyan); }
-  .group.power { flex: 1 1 210px; }
-  .power-wrap { flex: 1; min-width: 96px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+  .group.power { flex: 1 1 170px; }
+  .power-wrap { flex: 1; min-width: 80px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
   .power-wrap .readout { text-align: center; }
   .bar { height: 6px; border-radius: 99px; background: rgba(255,255,255,0.10); overflow: hidden; }
   #power-bar {
     height: 100%; width: 70%;
     background: linear-gradient(90deg, #46c8ff, #8fe9ff 55%, #ffe08a);
   }
+  .group.weapon { flex: 1.15 1 230px; }
+  .weapon-card {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+    padding: 4px 9px; border-radius: 9px;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.10);
+  }
+  .weapon-name { display: flex; align-items: center; gap: 6px; font: 700 14px/1.15 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .weapon-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--amber); }
+  .weapon-meta { font: 600 10px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--muted); letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .weapon-desc { font: 500 10.5px/1.35 system-ui, sans-serif; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .practice-only { display: none; }
+  #app.practice .practice-only { display: flex; }
+
   .btn {
     font: 700 13px/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
     color: var(--text); background: rgba(255, 255, 255, 0.075);
     border: 1px solid rgba(255, 255, 255, 0.16); border-bottom-width: 2px;
-    border-radius: 9px; padding: 0 11px; min-width: 38px; height: 36px;
+    border-radius: 9px; padding: 0 7px; min-width: 32px; height: 36px;
     cursor: pointer; user-select: none; touch-action: none; white-space: nowrap;
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   }
   .btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.13); }
   .btn:active:not(:disabled), .btn.pressed:not(:disabled) { background: rgba(143, 233, 255, 0.22); border-color: rgba(143, 233, 255, 0.6); transform: translateY(1px); }
@@ -234,7 +250,7 @@
     background: rgba(0,0,0,0.3); border-radius: 4px; padding: 2px 4px; color: var(--muted);
   }
   .btn.fire {
-    height: 100%; min-height: 52px; padding: 0 20px;
+    height: 100%; min-height: 52px; padding: 0 13px;
     background: linear-gradient(135deg, #ffb35c, #ff5d8f 60%, #b44be0);
     border: 1px solid rgba(255, 255, 255, 0.28); border-bottom-width: 3px;
     color: #16081f; font-size: 15px; letter-spacing: 0.14em;
@@ -244,13 +260,12 @@
   .btn.fire:active:not(:disabled), .btn.fire.pressed:not(:disabled) { background: linear-gradient(135deg, #ffb35c, #ff5d8f 60%, #b44be0); filter: brightness(0.95); }
   .group.fire { justify-content: flex-end; }
 
-  @media (max-width: 860px) {
-    #deck { flex-wrap: wrap; }
+  @media (max-width: 980px) {
     .group.fire { flex: 1 1 100%; }
     .btn.fire { width: 100%; min-height: 44px; }
-    .brand h1 { font-size: 14px; }
+    .weapon-desc { display: none; }
   }
-  @media (max-width: 560px) {
+  @media (max-width: 640px) {
     .brand { display: none; }
     .scoreboard { flex: 1 1 100%; }
     .topbar { justify-content: center; }
@@ -263,6 +278,10 @@
     <div class="brand">
       <span class="logo" aria-hidden="true"></span>
       <h1>DUSTFALL DUEL</h1>
+    </div>
+    <div class="mode-toggle" role="group" aria-label="Game mode">
+      <button id="mode-match" class="seg active" type="button">MATCH</button>
+      <button id="mode-practice" class="seg" type="button">PRACTICE</button>
     </div>
     <div class="scoreboard" aria-label="Scoreboard">
       <div id="card-p1" class="player-card p1"><span class="pname">PLAYER 1</span><span id="score0" class="score">0</span></div>
@@ -301,6 +320,18 @@
   </div>
 
   <section id="deck" aria-label="Control deck">
+    <div class="group weapon">
+      <span class="label">WEAPON <span id="weapon-left" class="moves-left">10 LEFT</span></span>
+      <div class="stepper">
+        <button id="weapon-prev" class="btn" type="button" data-action="9" aria-label="Previous weapon">◀<kbd>Q</kbd></button>
+        <div class="weapon-card">
+          <span class="weapon-name"><i id="weapon-dot" class="weapon-dot"></i><span id="weapon-name">Thumper</span></span>
+          <span id="weapon-meta" class="weapon-meta">100 pts · blast 34 · cap 100</span>
+        </div>
+        <button id="weapon-next" class="btn" type="button" data-action="10" aria-label="Next weapon"><kbd>E</kbd>▶</button>
+      </div>
+      <span id="weapon-desc" class="weapon-desc">Reliable single blast. A good all-round shell.</span>
+    </div>
     <div class="group aim">
       <span class="label">ANGLE</span>
       <div class="stepper">
@@ -325,6 +356,14 @@
       <div class="stepper">
         <button id="move-left" class="btn" type="button" data-action="6" aria-label="Move left"><kbd>A</kbd> ◀</button>
         <button id="move-right" class="btn" type="button" data-action="7" aria-label="Move right">▶ <kbd>D</kbd></button>
+      </div>
+    </div>
+    <div class="group tools practice-only">
+      <span class="label">RANGE</span>
+      <div class="stepper">
+        <button id="target-left" class="btn" type="button" data-action="11" aria-label="Move target left"><kbd>Z</kbd> ◀</button>
+        <button id="target-right" class="btn" type="button" data-action="12" aria-label="Move target right">▶ <kbd>X</kbd></button>
+        <button id="reset-map" class="btn" type="button" data-action="13" aria-label="Reset map"><kbd>R</kbd> RESET</button>
       </div>
     </div>
     <div class="group fire">

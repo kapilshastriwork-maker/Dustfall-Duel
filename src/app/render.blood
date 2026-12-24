@@ -24,10 +24,10 @@ pub fn draw(g: dustfall.sim.Game, mut out: [u8]) -> u32 {
     if g.phase != .Results {
         draw_active_marker(g, mut out)
     }
-    draw_shell_and_trail(g, mut out)
-    draw_above_marker(g, mut out)
-    draw_blast(g, mut out)
+    draw_projectiles(g, mut out)
+    draw_flashes(g, mut out)
     draw_particles(g, mut out)
+    draw_above_markers(g, mut out)
     FRAME_BYTES
 }
 
@@ -372,87 +372,111 @@ priv fn draw_active_marker(g: dustfall.sim.Game, mut out: [u8]) {
     }
 }
 
-priv fn draw_shell_and_trail(g: dustfall.sim.Game, mut out: [u8]) {
-    if g.phase != .InFlight && g.phase != .Settling { return }
-    let n = g.shell.trail_len
-    if n > 0 {
-        let ni = n.to_i32()
-        let i: i32 = 0
-        while i < ni {
-            let tp = g.shell.trail_at(i.to_u32())
-            let tx = (tp.x >> 16).to_i32()
-            let ty = (tp.y >> 16).to_i32()
-            let k = i + 1
-            let a = 36 + (k * 170) / ni
-            let r = 255 - (k * 100) / ni
-            let gr = 150 + (k * 85) / ni
-            let b = 70 + (k * 185) / ni
-            add_circle(mut out, tx, ty, 2, r, gr, b, a)
-            if k + 5 > ni {
-                add_circle(mut out, tx, ty, 5, r, gr, b, a / 3)
+/// Trails and glowing orbs for every projectile slot. Trails are tinted with the
+/// weapon colour; slow flares get a bigger, pulsing glow.
+priv fn draw_projectiles(g: dustfall.sim.Game, mut out: [u8]) {
+    let slot = 0u64
+    while slot < dustfall.proj.MAX_PROJECTILES {
+        let n = g.trails[slot].len
+        if n > 0 {
+            let (br, bg, bb) = dustfall.palette.rgb(g.trails[slot].color)
+            let ni = n.to_i32()
+            let i: i32 = 0
+            while i < ni {
+                let tp = g.trails[slot].at(i.to_u32())
+                let tx = (tp.x >> 16).to_i32()
+                let ty = (tp.y >> 16).to_i32()
+                let k = i + 1
+                let a = 30 + (k * 170) / ni
+                add_circle(mut out, tx, ty, 2, br, bg, bb, a)
+                if k + 5 > ni {
+                    add_circle(mut out, tx, ty, 5, br, bg, bb, a / 3)
+                }
+                i += 1
             }
-            i += 1
         }
-    }
-    if g.phase == .InFlight {
-        let sx = g.shell.px()
-        let sy = g.shell.py()
-        add_circle(mut out, sx, sy, 9, 70, 150, 255, 64)
-        add_circle(mut out, sx, sy, 4, 130, 220, 255, 150)
-        add_circle(mut out, sx, sy, 2, 255, 255, 255, 255)
+        let p = g.projectiles[slot]
+        if p.active {
+            let st = dustfall.weapons.stats(p.weapon)
+            let (cr, cg, cb) = dustfall.palette.rgb(st.color)
+            let sx = (p.x >> 16).to_i32()
+            let sy = (p.y >> 16).to_i32()
+            let flare = p.kind == dustfall.proj.PK_FLARE
+            let pulse = if flare { 34 + ((g.tick / 3) % 3).to_i32() * 16 } else { 64 }
+            let outer = if flare { 15 } else if p.kind == dustfall.proj.PK_ROLL { 10 } else { 9 }
+            add_circle(mut out, sx, sy, outer, cr, cg, cb, pulse)
+            add_circle(mut out, sx, sy, 4, cr, cg, cb, 150)
+            add_circle(mut out, sx, sy, 2, 255, 255, 255, 235)
+        }
+        slot += 1
     }
 }
 
-/// While the shell is above the top of the field, point at it from the top edge.
-priv fn draw_above_marker(g: dustfall.sim.Game, mut out: [u8]) {
-    if g.phase != .InFlight || g.shell.py() >= 0 { return }
-    let cx = clamp_i32(g.shell.px(), 18, W - 19)
-    // Soft pulsing glow behind the arrow.
-    let pulse = 80 + ((g.tick / 3) % 4).to_i32() * 14
-    add_circle(mut out, cx, 11, 17, 90, 200, 255, pulse)
-    // Upward triangle: apex at row 4, base at row 12.
-    let row: i32 = 0
-    while row < 9 {
-        let half = row
-        let x = cx - half
-        while x <= cx + half {
-            put(mut out, x, 4 + row, 205, 244, 255)
-            x += 1
+/// Short-lived blast flashes: bright core plus an expanding shockwave ring.
+priv fn draw_flashes(g: dustfall.sim.Game, mut out: [u8]) {
+    let slot = 0u64
+    while slot < dustfall.proj.MAX_FLASHES {
+        let f = g.flashes[slot]
+        if f.active {
+            let age = f.age.to_i32()
+            let life = dustfall.proj.FLASH_LIFE.to_i32()
+            let left = life - age
+            let (cr, cg, cb) = dustfall.palette.rgb(f.color)
+            if age < 10 {
+                let core_r = f.radius * 2 / 3 - age * 2
+                if core_r > 1 {
+                    add_circle(mut out, f.x, f.y, core_r, 255, 232, 190, 170 - age * 14)
+                }
+            }
+            let radius = (f.radius * 3) / 4 + (f.radius * age) / life
+            let alpha = (215 * left) / life
+            let i: i32 = 0
+            while i < 96 {
+                let deg = (i * 360) / 96
+                let ox = ((dustfall.trig.cos_deg(deg) * radius.to_i64()) >> 16).to_i32()
+                let oy = ((dustfall.trig.sin_deg(deg) * radius.to_i64()) >> 16).to_i32()
+                add_px(mut out, f.x + ox, f.y + oy, cr, cg, cb, alpha)
+                add_px(mut out, f.x + ox + 1, f.y + oy, 255, 232, 190, alpha / 2)
+                add_px(mut out, f.x + ox, f.y + oy + 1, 255, 232, 190, alpha / 2)
+                i += 1
+            }
         }
-        row += 1
-    }
-    // Short stem so it reads as an arrow, not a dot.
-    let sx = cx - 3
-    while sx <= cx + 3 {
-        put(mut out, sx, 14, 120, 212, 255)
-        put(mut out, sx, 15, 120, 212, 255)
-        put(mut out, sx, 16, 90, 170, 235)
-        sx += 1
+        slot += 1
     }
 }
 
-priv fn draw_blast(g: dustfall.sim.Game, mut out: [u8]) {
-    if g.phase != .Settling || !g.last_blast { return }
-    let age = g.blast_steps.to_i32()
-    let total = dustfall.field.BLAST_STEPS.to_i32()
-    if age >= total { return }
-    let left = total - age
-    // Impact flash.
-    if age < 12 {
-        add_circle(mut out, g.impact_x, g.impact_y, 20 - age, 255, 214, 150, 170 - age * 12)
-    }
-    // Expanding shockwave ring.
-    let radius = 8 + (age * 3) / 2
-    let alpha = (200 * left) / total
-    let i: i32 = 0
-    while i < 96 {
-        let deg = (i * 360) / 96
-        let ox = ((dustfall.trig.cos_deg(deg) * radius.to_i64()) >> 16).to_i32()
-        let oy = ((dustfall.trig.sin_deg(deg) * radius.to_i64()) >> 16).to_i32()
-        add_px(mut out, g.impact_x + ox, g.impact_y + oy, 255, 190, 120, alpha)
-        add_px(mut out, g.impact_x + ox + 1, g.impact_y + oy, 255, 170, 100, alpha / 2)
-        add_px(mut out, g.impact_x + ox, g.impact_y + oy + 1, 255, 170, 100, alpha / 2)
-        i += 1
+/// While a projectile is above the top of the field, point at it from the top edge.
+priv fn draw_above_markers(g: dustfall.sim.Game, mut out: [u8]) {
+    let slot = 0u64
+    while slot < dustfall.proj.MAX_PROJECTILES {
+        let p = g.projectiles[slot]
+        if p.active && (p.y >> 16).to_i32() < 0 {
+            let st = dustfall.weapons.stats(p.weapon)
+            let (cr, cg, cb) = dustfall.palette.rgb(st.color)
+            let cx = clamp_i32((p.x >> 16).to_i32(), 18, W - 19)
+            let pulse = 80 + ((g.tick / 3) % 4).to_i32() * 14
+            add_circle(mut out, cx, 11, 17, cr, cg, cb, pulse)
+            // Upward triangle: apex at row 4, base at row 12.
+            let row: i32 = 0
+            while row < 9 {
+                let half = row
+                let x = cx - half
+                while x <= cx + half {
+                    put(mut out, x, 4 + row, 215, 245, 255)
+                    x += 1
+                }
+                row += 1
+            }
+            // Short stem in the weapon colour.
+            let sx = cx - 3
+            while sx <= cx + 3 {
+                put(mut out, sx, 14, cr, cg, cb)
+                put(mut out, sx, 15, cr, cg, cb)
+                put(mut out, sx, 16, (cr + 255) / 2, (cg + 255) / 2, (cb + 255) / 2)
+                sx += 1
+            }
+        }
+        slot += 1
     }
 }
 
@@ -462,7 +486,7 @@ priv fn draw_particles(g: dustfall.sim.Game, mut out: [u8]) {
             let x = p.x >> 16
             let y = p.y >> 16
             let k = (p.life.to_i32() * 255) / p.max_life.to_i32()
-            let (r, gr, b) = particle_color(p.color)
+            let (r, gr, b) = dustfall.palette.rgb(p.color)
             if p.size >= 2 {
                 add_circle(mut out, x, y, 2, r, gr, b, k)
                 add_px(mut out, x, y, 255, 255, 240, k)
@@ -475,13 +499,6 @@ priv fn draw_particles(g: dustfall.sim.Game, mut out: [u8]) {
             }
         }
     }
-}
-
-priv fn particle_color(color: u8) -> (i32, i32, i32) {
-    if color == 0 { (255, 172, 72) }
-    else if color == 1 { (255, 92, 172) }
-    else if color == 2 { (112, 220, 255) }
-    else { (255, 240, 210) }
 }
 
 // --------------------------------------------------------- pixel helpers ----

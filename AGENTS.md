@@ -1,8 +1,14 @@
 # AGENTS.md — Dustfall Duel
 
 Original turn-based artillery game in the Blood language. Read `docs/PLAN.md`
-first. **Phase 2 (Match rules) is complete; do not start Phase 3 without being
-asked.** Commit after each working step and run `blood check` after every change.
+first. **Phase 3 (Weapons) Batch A is complete: weapons framework, practice
+range, match dealing/selection, and the 8 Batch A weapons (Thumper, Big Anvil,
+Pinpoint, Trident, Hailstorm, Lantern Rain, Skipjack, Tumbler). Batches B
+(terrain) and C (energy/control/special) are next — do not start them without
+being asked.** The other 12 weapons exist in the data table with their own
+points/cap/radius/colour/sound but temporarily run as plain blasts
+(`BEH_BLAST`) until their batch lands. Commit after each working step and run
+`blood check` after every change.
 
 ## Toolchain (pinned)
 
@@ -74,18 +80,48 @@ Before calling a change done: `blood check`, `blood lint`,
     `MOVE_MAX_CLIMB = 14` px, or when the tank would leave the field. The
     slide takes `MOVE_ANIM_STEPS = 12` steps; firing and further moves are
     blocked while sliding.
-  - **Wind:** signed acceleration in px/s^2, `WIND_MIN..WIND_MAX = -10..10`
-    (`+` blows right), added to `vx` every step in `Shell.step`. Drawn from
+  - **Wind:** signed acceleration in px/s^2, `WIND_MIN..WIND_MAX = -40..40`
+    (`+` blows right), added to `vx` every step of a projectile. Drawn from
     the game RNG at match start and again after each completed volley; the
-    same value applies to both players in that volley.
-  - **Scoring** (`src/core/scoring.blood`): up to `SCORE_MAX = 100` points per
-    blast, falling linearly to 0 at `SCORE_RADIUS = 60` px from the tank's
-    hitbox (`x ± 26`, `y - 29 .. y`). Points always go to the player who does
-    NOT own the hit tank, so hitting the opponent scores for the shooter and a
-    self-hit scores for the opponent.
+    same value applies to both players in that volley. Practice range wind is 0.
+  - **Scoring** (`src/core/scoring.blood`): `blast_points(x, y, tank, max_points,
+    radius)` gives up to the weapon's `points` per blast, falling linearly to
+    0 at the weapon's `score_radius` px from the tank's hitbox (`x ± 26`,
+    `y - 29 .. y`). Points always go to the player who does NOT own the hit
+    tank, so hitting the opponent scores for the shooter and a self-hit scores
+    for the opponent. Each weapon also has a per-turn cap (`stats.cap`): the
+    points awarded to each recipient in one turn are accumulated in
+    `turn_award[2]` and capped (e.g. Trident 60×3 capped at 120).
+  - **Weapons** (`src/weapons/weapons.blood`): 20 weapons (ids 0..19, also
+    colour/sound ids) as data rows (`Stats`: points, cap, radius,
+    score_radius, color, sound, sparks, behaviour, p1..p6). The sim dispatches
+    only on `behaviour` (`BEH_BLAST`, `BEH_SPLIT`, `BEH_FLARE`, `BEH_BOUNCE`,
+    `BEH_ROLL`; later batches add the rest). No per-weapon checks in the loop.
+    Batch A: Thumper (basic blast), Big Anvil (wide blast), Pinpoint (tiny
+    high-score blast), Trident (3-shell fan at apex), Hailstorm (8 scatter
+    bomblets at apex), Lantern Rain (6 slow flares, fuse 300 steps, gravity
+    90 px/s², wind ×1.5), Skipjack (up to 3 bounces, restitution 40%, extra
+    ground friction 55%, min speed 55 px/s), Tumbler (rolls downhill:
+    cap 260 px/s, 45 px/s² per slope px, brake 420 uphill / 140 flat, stop
+    < 20 px/s or 360 steps). Later-batch weapons run as `BEH_BLAST` previews.
+  - **Combat pipeline:** up to 16 projectiles (`Projectile`, `fresh` flag
+    skips the first tick), parallel trails (`Vec<Trail>`, 128 points), 16
+    delayed effects (`Effect`), 12 flashes. A turn is `InFlight` while any
+    projectile is active, then `Settling` (blast flash, dirt detach/fall, tank
+    drop) until dirt and effects are done. Multi-blast turns accumulate dirt
+    (`settle.detach_unsupported` appends) and score under the turn cap.
   - **Phases:** `Aiming -> InFlight -> Settling -> (next Aiming | Results)`.
     All input is ignored in `InFlight` and `Settling`; in `Results` only
     `INPUT_REMATCH` is accepted.
+  - **Modes:** Match (default) and Practice range. Practice: any of the 20
+    weapons via Q/E or buttons (cycles with wrap-around), unlimited shots
+    (weapon not consumed, player 1 keeps the turn, scores accumulate), wind 0,
+    unlimited moves (`PRACTICE_MOVES = 99`, shown as ∞), target tank movable
+    Z/X (24 px, clamped to field), R resets the map (fresh terrain, keeps
+    weapon, clears scores). Match: each player is dealt 10 distinct random
+    weapons (Fisher-Yates on the 20 ids after the volley-1 wind draw: P1 gets
+    the first 10, P2 the last 10); each used once, auto-advance to the next
+    unused slot, Q/E cycles only unused slots. Rematch deals fresh weapons.
   - **Shell leaving the field** through a side or the bottom ends the flight
     (`Outcome.Gone`): no crater, no score; a short settle then ends the turn.
   - **Settling:** unsupported dirt (solid cells no longer connected to the
@@ -94,40 +130,52 @@ Before calling a change done: `blood check`, `blood lint`,
     blasted away comes to rest on the bottom row (y = 599).
   - **Match end:** after player 2's 10th shot settles, higher score wins,
     equal scores are a draw. Rematch draws a new map seed from the game RNG
-    and resets scores, volleys, moves, wind, tanks and terrain.
+    and resets scores, volleys, moves, wind, tanks, weapons and terrain.
 - **Events, not side effects:** the core queues packed `u64` events
   (`code | a << 8 | b << 24 | c << 40`, three 16-bit fields):
-  `EVENT_FIRED = 1` (a shooter, b angle, c power), `EVENT_EXPLODED = 2`
-  (a x, b y, c crater px), `EVENT_NEW_MAP = 3`, `EVENT_TANK_HIT = 4`
-  (a victim, b points, c scorer), `EVENT_TURN = 5` (a next player, b volley),
-  `EVENT_DIRT = 6` (a detached cells), `EVENT_MATCH_END = 7`
-  (a winner 1/2/3, b score0, c score1). Helpers: `sim.event_code/a/b/c`.
-  Audio and DOM effects (floating score, banner, results) only react to these.
+  `EVENT_FIRED = 1` (a shooter, b angle, c power | weapon << 8),
+  `EVENT_EXPLODED = 2` (a x, b y, c weapon id), `EVENT_NEW_MAP = 3`,
+  `EVENT_TANK_HIT = 4` (a victim, b points, c scorer), `EVENT_TURN = 5`
+  (a next player, b volley), `EVENT_DIRT = 6` (a detached cells),
+  `EVENT_MATCH_END = 7` (a winner 1/2/3, b score0, c score1).
+  Helpers: `sim.event_code/a/b/c`. Audio and DOM effects (floating score,
+  banner, results, weapon card) only react to these and HUD/weapon packs.
 - **Presentation:** `src/app/render.blood` writes 960x600 RGBA pixels straight
   into Wasm memory: sky, stars, ridges (clipped at the terrain surface),
   world-space soil strata (keyed by absolute row, never by depth below the
   surface), rim highlight, falling dirt, tanks with an active-turn chevron,
-  trail/shell glow, the top-edge arrow while the shell is above the field,
-  blast flash/shockwave and additive sparks. The host blits with
-  `putImageData`; the HUD, control deck, banner, floating scores and results
-  are DOM outside or over the canvas (the deck sits below the field and never
-  covers terrain).
+  projectile trails/shell glow (weapon colour), top-edge markers while any
+  projectile is above the field, blast flash/shockwave and additive sparks
+  tinted from the weapon palette (`src/core/palette.blood`). The host blits
+  with `putImageData`; the HUD, control deck, weapon card, banner, floating
+  scores and results are DOM outside or over the canvas (the deck sits below
+  the field and never covers terrain).
 - **Wasm ABI** (`src/app/exports.blood`): every export is `df_*`; a match lives
   behind an opaque `u64` handle (`df_new(seed)`, `df_free(handle)`); state is
   borrowed with `std.hot.try_box_take` and restored with
   `defer { std.hot.box_put(...) }`. `df_step` caps one call at 32 steps.
   - `df_input(handle, action, down)`: 1 left, 2 right, 3 power up, 4 power
-    down, 5 fire, 6 move left, 7 move right, 8 rematch.
+    down, 5 fire, 6 move left, 7 move right, 8 rematch, 9 weapon prev (Q),
+    10 weapon next (E), 11 target left (Z, practice), 12 target right (X,
+    practice), 13 reset map (R, practice).
   - `df_pop_event(handle) -> u64` packed event (0 = empty).
   - `df_hud(handle) -> u64`: angle 0..7, power 8..15, phase 16..18 (0 Aiming,
-    1 InFlight, 2 Settling, 3 Results), turn bit 19, volley 20..23, wind+32
-    24..29, moves left P1 30..32, P2 33..35, score P1 36..46, score P2 47..57,
-    winner 58..59 (0 none, 1 P1, 2 P2, 3 draw), moving bit 60.
+    1 InFlight, 2 Settling, 3 Results), turn bit 19, volley 20..23, wind+64
+    24..30 (wind -40..40), moves left P1 31..33, P2 34..36, score P1 37..47,
+    score P2 48..58, winner 59..60 (0 none, 1 P1, 2 P2, 3 draw), moving bit 61.
+  - `df_weapons(handle) -> u64`: weapon id 0..4 (31 = none), mode bit 5 (0 match,
+    1 practice), selected slot 6..9, unused slot masks P1 10..19 / P2 20..29,
+    weapons remaining for the active player 30..34 (20 in practice).
+  - `df_weapon_name(id, out)`, `df_weapon_desc(id, out)` (UTF-8 into caller
+    buffer, return length), `df_weapon_stats(id) -> u64` (points 0..7, cap
+    8..15, radius 16..23, score_radius 24..31, colour 32..36, sound 37..41,
+    sparks 42..49, behaviour 50..53), `df_set_mode(handle, 0 match | 1 practice)`.
   - `df_tank(handle, idx) -> u32` = `x | y << 16` (for floating score placement).
   - `df_debug(handle) -> u64`: phase 0..2, impact x 3..12, impact y 13..22,
-    crater px 23..38, last shot exploded bit 39.
-  - Test-only: `df_test_scenario(handle, id)` (ids 0..6), `df_debug_solid`,
-    `df_terrain_hash`.
+    crater px 23..38, last shot exploded bit 39, active projectiles 40..44,
+    active effects 45..49, falling dirt cells 50..61 (clamped 12 bits).
+  - Test-only: `df_test_scenario(handle, id)` (ids 0..6), `df_test_setup`,
+    `df_test_tank`, `df_test_fill`, `df_debug_solid`, `df_terrain_hash`.
 - **Wasm memory:** `blood_alloc`/terrain rebuilds can grow Wasm memory and
   detach JS typed-array views. `web/host.js` rebuilds its `ImageData` view
   whenever `ex.memory.buffer` changes (`refreshPixelView`). Keep the pixel
@@ -142,20 +190,23 @@ Before calling a change done: `blood check`, `blood lint`,
 
 ```
 package.blood              Blood package (name dustfall, toolchain 0.0.22, ffi df_*)
-src/core/field.blood       constants: field, 120 Hz, physics, match rules (volleys, moves, wind, scoring)
+src/core/field.blood       constants: field, 120 Hz, physics, match rules (volleys, moves, wind ±40, scoring, practice moves)
 src/core/rng.blood         SplitMix64 seeded RNG
 src/core/trig.blood        integer sin/cos tables (0..180 and wrapped 360)
-src/core/terrain.blood     solid/empty mask, hilly generation + blended tank pads, carve_circle
+src/core/terrain.blood     solid/empty mask, hilly generation + blended tank pads, carve_circle, fill_rect, hash
 src/core/tank.blood        tank placement, own aim/power, muzzle geometry
 src/core/ballistics.blood  fixed-point shell, wind, swept collision (<= 1/4 px substeps), trail ring
-src/core/scoring.blood     hitbox distance, linear blast points, match outcome
-src/core/settle.blood      falling dirt: support check near crater, DirtCell simulation
-src/core/fx.blood          deterministic spark burst particles (i32 Q16.16, single-pass step)
-src/core/sim.blood         Game state, phases, turns, volleys, input, moves, fire, explode, settle, rematch, events
-src/app/render.blood       RGBA software renderer (sky, ridges, strata, dirt, tanks, fx, edge arrow)
+src/core/scoring.blood     hitbox distance, linear blast points (weapon max/radius), match outcome
+src/core/settle.blood      falling dirt: support check near crater, DirtCell simulation (appends for multi-blast)
+src/core/fx.blood          deterministic palette-tinted spark bursts (i32 Q16.16, single-pass step, append bursts)
+src/core/palette.blood     shared neon palette (20 weapon colours + warm white)
+src/core/projectile.blood  Projectile (<=64 B), Trail, Effect, Flash structs and pools constants
+src/weapons/weapons.blood  20-weapon data table: stats, behaviour tags, names, descriptions
+src/core/sim.blood         Game state, modes, loadouts, selection, projectiles, effects, behaviours, blasts, settle, rematch, events
+src/app/render.blood       RGBA software renderer (sky, ridges, strata, dirt, tanks, trails/shells, fx, edge markers)
 src/app/exports.blood      df_* Wasm exports
-tests/*_tests.blood        VM tests (rng, terrain, ballistics, scoring, settle, sim, match)
-web/index.html, host.js, audio.js   thin browser host, control deck, Web Audio synth (no assets)
+tests/*_tests.blood        VM tests (rng, terrain, ballistics, scoring, settle, sim, match, weapons)
+web/index.html, host.js, audio.js   thin browser host, weapon card + mode toggle, Web Audio synth per weapon (no assets)
 web/dustfall.wasm          build output (gitignored)
 tools/build.mjs            blood build wrapper
 tools/run.mjs              build + static server + open browser
@@ -165,29 +216,41 @@ docs/                      PLAN.md, capability.md, blood-version.md, blood-issue
 experiments/capability/    Phase 1 capability probes (separate packages, not part of game)
 ```
 
-### Where things go next (Phase 3+, not yet built)
+### Where things go next (Phase 3 Batches B/C+, not yet built)
 
-- Weapons → `src/weapons/` data + shared behaviour modules (radius, points,
-  behaviour, colours, sound recipe) with one shared shell/behaviour pipeline;
-  keep every rule in Blood, add tests in `tests/` and extend
-  `tools/wasm-check.mjs` for parity. No draft, AI or menu yet (Phases 6+).
+- Batch B (terrain): Mole (tunnel), Scoop, Mudslinger, Spire — implement
+  `BEH_TUNNEL` / `BEH_TERRAIN` in the shared pipeline, using the params already
+  in `weapons.blood`; replace their `BEH_BLAST` placeholder rows and tests.
+- Batch C (energy/control/special): Cinder Flow, Sky Lance, Arc Coil, Seeker,
+  Shove, Vortex, Echo, Meteor Call — `BEH_LIQUID/BEAM/CHAIN/HOMING/KNOCKBACK/
+  VORTEX/ECHO/METEOR` (Echo/Meteor use the existing `Effect` slots).
+- Detailed VFX are Phase 4; no draft, AI or menu yet (Phases 6+).
 - Tests go in `tests/<area>_tests.blood` with `namespace dustfall.tests.<area>`.
 
-## Test coverage map (Phase 2 DONE WHEN)
+## Test coverage map (Phase 3 Batch A DONE WHEN)
 
 | Requirement | VM tests (`blood test --engine vm`) | Wasm (`node tools/wasm-check.mjs`) |
 |---|---|---|
-| Full 10-volley match to a result and restart | `match: a full 10-volley match ends with a winner` (20 shots → P2 wins 0:680, hash `0xEAABE9F8A7012A63`), `match: Rematch restarts a finished match on a fresh map`, `match: equal scores at the end of volley 10 end in a draw` | scripted 20-shot match: phase Results, winner 2, 0:680, same terrain hash, MatchEnd event, inputs ignored, Rematch resets + new map, shot after rematch |
-| Turn order | `match: turn order alternates and volleys advance`, `match: each tank keeps its own angle and power across turns` | full-match script checks expected turn before every shot; TURN events |
-| Move limits | `match: moving slides 24 px, uses one of four moves, and blocks steep or out-of-field steps` (flat, slide timing, 4-move budget per player, 50 px cliff, 30 px drop, mid-step spike, 10 px rise, field edges) | move right via ABI: 24 px, one move used, second blocked while sliding |
-| Wind effect | `ballistics: wind pushes the shell sideways`, `match: wind changes where a shot lands` (634 → 642 / 627), `match: wind is seeded, shared within a volley, and redrawn each volley` | scenarios 2/3: +10 → 642, -10 → 627 |
-| Scoring incl. self-hits | `scoring: ...` (hitbox 100, linear falloff, 59 px = 1, 60 px = 0, diagonal), `sim: scenario 4 direct hit scores 100 for player 1`, `sim: scenario 5 self-hit scores 100 for the opponent` | scenarios 4/5 scores, TankHit payloads, tank drops |
-| Falling dirt | `settle: ...` (support, detach 901 cells, visible fall, stacking, supported overhang), `sim: scenario 1 ... cut wall falls`, `sim: scenario 6 unsupported dirt falls with animation, then the turn ends` | scenario 1 wall falls/stacks (top row 119), scenario 6 dirt 1534 cells, settle 96 steps, chunk lands lower |
-| Tank drop | `sim: scenario 4 ... drops player 2` (450 → 485, no fall damage), `sim: scenario 5 ...`, `sim: a tank whose ground is blasted away rests on the bottom edge` | scenarios 4/5 tank y = 485; match tanks stay on ground |
-| Shell leaving sides/bottom | `ballistics: leaving the field ends the flight without an impact`, `match: shell leaving the sides or bottom ends the turn without a crater` | covered by scripted match misses (no Exploded event) |
-| Same seed + inputs → identical VM/Wasm | full-match constants above, `sim: known new-game terrain for seed 1234` | full-match script asserts the same scores/winner/terrain hash; all scenario impacts match |
-| Holds 60 fps | `df_render` ~2-4 ms/frame in Node | `tools/play-test.mjs`: > 100 fps headless Chrome at start and after a full match |
-| HUD & flow | — (DOM) | `tools/play-test.mjs`: deck buttons (mouse holds/clicks), keyboard, ignored inputs in flight/results, floating score, turn banner, results screen, Rematch, edge arrow |
+| 20-weapon data table, distinct colours/sounds | `weapons: data table has 20 valid, distinct weapons` | `df_weapon_name/desc/stats` for Thumper, Trident, Skipjack, Tumbler |
+| Match deal: 10 distinct seeded weapons each, used once, auto-advance | `weapons: match deals 10 distinct weapons per player, seeded`, `weapons: selection cycles unused slots and firing consumes the weapon once` | `df_weapons` seed 1234 deal, full-match script uses all 20 distinct weapons once; play-test cycles and fires all 20 |
+| Per-turn point cap | `weapons: each weapon's points are capped per player per turn` (Trident 60×3 -> 120, self-hits capped for recipient) + cap checks in each weapon test | VM/Wasm fingerprints cover Trident 53, Skipjack 74; caps tested on VM; Wasm weapon stats carry cap |
+| Practice range | `weapons: practice range has all weapons and unlimited shots and moves`, `weapons: practice target moves, map resets, and mode switches to a dealt match` | practice range: any weapon, calm wind, unlimited weapons/moves, Q/E cycle, target 24 px, reset map, set_mode deal |
+| Thumper / Big Anvil / Pinpoint | `weapons: Thumper ...`, `weapons: Big Anvil ...`, `weapons: Pinpoint has a tiny crater`, `weapons: Pinpoint scores 150 and caps there` | fingerprints: Thumper 1847 px `0x53DA6C3B2F70CB18`, Anvil 4627 px `0x7C4ED4A115D33C28`, Pinpoint 415 px `0x4C67CCE5EFAA38E8` |
+| Trident / Hailstorm / Lantern Rain (multi-projectile, delayed) | `weapons: Trident splits into three shells at apex...`, `weapons: Hailstorm bursts into eight bomblets...`, `weapons: Lantern Rain releases six slow flares...` | fingerprints: Trident 3 shells/3 blasts/53 pts, Hailstorm 8/8, Lantern 6/6, exact hashes |
+| Skipjack / Tumbler (terrain-following) | `weapons: Skipjack bounces off the ground...`, `weapons: Tumbler rolls downhill...` (bounces, roll start, roll distance, cap) | fingerprints: Skipjack bounces to (830,450) 74 pts; Tumbler rolls to (644,550), exact hashes |
+| Buried/moved/edge tanks don't break turns | `weapons: buried, moved and edge tanks do not break turns` | scenario 4/5 tank drops + full match |
+| Holds 60 fps | `df_render` ~2 ms/frame in Node | `tools/play-test.mjs`: start, Hailstorm multi-blast, after rematch all > 130 fps; Node render 2.1 ms/frame |
+| Host UI & flow | — (DOM) | `tools/play-test.mjs`: weapon card + Q/E + buttons, practice range (target Z/X, reset R, 8 Batch A weapons, floater), match auto-advance, full match with all 20 weapons, per-weapon sounds, results, Rematch, edge arrow |
+
+## Phase 2 (Match rules) test map
+
+Phase 2 coverage is unchanged and still in the VM/Wasm suites: full 10-volley
+match to a result and restart, turn order, move limits, wind, scoring incl.
+self-hits, falling dirt, tank drop, shells leaving the field, VM/Wasm parity,
+60 fps and HUD/flow (see the `match`/`sim`/`scoring`/`settle`/`ballistics`
+tests and `tools/wasm-check.mjs` scenarios 0..6). Constants were re-baselined
+for Phase 3 (wind ±40, weapon deal, palette particles): full scripted match
+ends P2 wins 0 : 696, terrain hash 0x90CDB01C163798F0; wind ±40 lands 665 / 604.
 
 ## Verified Blood 0.0.22 notes
 

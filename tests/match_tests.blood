@@ -1,4 +1,4 @@
-﻿namespace dustfall.tests.match
+namespace dustfall.tests.match
 
 priv fn run_until_turn_end(mut g: dustfall.sim.Game) -> u32 {
     let n: u32 = 0
@@ -92,7 +92,7 @@ test "match: each tank keeps its own angle and power across turns" {
 }
 
 test "match: wind changes where a shot lands" {
-    // Scenarios 0, 2 and 3 are identical except for wind (0, +10, -10).
+    // Scenarios 0, 2 and 3 are identical except for wind (0, +40, -40).
     let g = dustfall.sim.Game.new(42)
     assert g.load_scenario(0)
     assert g.wind == 0
@@ -100,15 +100,15 @@ test "match: wind changes where a shot lands" {
     let _ = run_until_turn_end(mut g)
     assert g.impact_x == 634
     assert g.load_scenario(2)
-    assert g.wind == 10
+    assert g.wind == 40
     let _ = g.fire()
     let _ = run_until_turn_end(mut g)
-    assert g.impact_x == 642
+    assert g.impact_x == 665
     assert g.load_scenario(3)
-    assert g.wind == -10
+    assert g.wind == -40
     let _ = g.fire()
     let _ = run_until_turn_end(mut g)
-    assert g.impact_x == 627
+    assert g.impact_x == 604
 }
 
 test "match: wind is seeded, shared within a volley, and redrawn each volley" {
@@ -295,8 +295,8 @@ test "match: a full 10-volley match ends with a winner" {
     assert g.scores[1] > g.scores[0]
     // Placeholder expectations, captured from the fixed-point reference run.
     assert g.scores[0] == 0
-    assert g.scores[1] == 680
-    assert g.terrain.hash() == 0xEAABE9F8A7012A63
+    assert g.scores[1] == 696
+    assert g.terrain.hash() == 0x90CDB01C163798F0
     // MatchEnd event carries winner and both scores.
     let events = pop_all(mut g)
     let ends: u32 = 0

@@ -42,7 +42,9 @@ pub fn Work.new() -> Work {
 
 /// After a crater `(cx, cy, r)` was carved, detaches every solid component near the
 /// crater that no longer reaches the bottom row or a side wall. Detached cells are
-/// removed from the mask and appended to `out` (at rest). Returns how many detached.
+/// removed from the mask and appended to `out` (at rest; the caller clears `out` once
+/// per turn so several blasts in one turn accumulate their falling dirt).
+/// Returns how many cells this blast detached.
 pub fn detach_unsupported(
     mut terrain: dustfall.terrain.Terrain,
     mut work: Work,
@@ -51,7 +53,6 @@ pub fn detach_unsupported(
     cy: i32,
     r: i32,
 ) -> u32 {
-    out.clear()
     let x0 = clamp_i32(cx - r - 1, 0, W - 1)
     let x1 = clamp_i32(cx + r + 1, 0, W - 1)
     let y0 = clamp_i32(cy - r - 1, 0, H - 1)

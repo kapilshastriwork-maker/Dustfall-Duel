@@ -1,0 +1,529 @@
+namespace dustfall.tests.weapons
+
+priv fn run_until_turn_end(mut g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    while g.phase != dustfall.sim.Phase.Aiming && g.phase != dustfall.sim.Phase.Results && n < 6000 {
+        g.step()
+        n += 1
+    }
+    n
+}
+
+priv fn run_until_settling(mut g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    while g.phase == dustfall.sim.Phase.InFlight && n < 6000 {
+        g.step()
+        n += 1
+    }
+    n
+}
+
+priv fn pop_all(mut g: dustfall.sim.Game) -> Vec<u64> {
+    let out: Vec<u64> = []
+    while true {
+        let e = g.pop_event()
+        if e == 0 { break }
+        out.push(e)
+    }
+    out
+}
+
+priv fn count_code(events: Vec<u64>, code: u32) -> u32 {
+    let n: u32 = 0
+    for e in events {
+        if dustfall.sim.event_code(e) == code { n += 1 }
+    }
+    n
+}
+
+priv fn active_projectiles(g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    let i = 0u64
+    while i < dustfall.proj.MAX_PROJECTILES {
+        if g.projectiles[i].active { n += 1 }
+        i += 1
+    }
+    n
+}
+
+priv fn active_effects(g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    let i = 0u64
+    while i < dustfall.proj.MAX_EFFECTS {
+        if g.effects[i].active { n += 1 }
+        i += 1
+    }
+    n
+}
+
+/// Runs one canonical shot in the practice range on flat ground y=450 and returns the
+/// game in Aiming for the next shot.
+priv fn fire_range(mut g: dustfall.sim.Game, weapon: u8, p1x: i32, p2x: i32, aim: i32, power: i32, wind: i32) -> u32 {
+    let _ = g.setup_range(weapon, p1x, p2x, aim, power, wind, 450)
+    let _ = g.fire()
+    run_until_turn_end(mut g)
+}
+
+// ------------------------------------------------------------ framework -----
+
+test "weapons: data table has 20 valid, distinct weapons" {
+    for id in 0..20u32 {
+        let st = dustfall.weapons.stats(id.to_u8())
+        assert dustfall.weapons.name(id.to_u8()).len() > 0
+        assert dustfall.weapons.description(id.to_u8()).len() > 10
+        assert st.points > 0 && st.cap >= st.points
+        assert st.radius > 0 && st.score_radius >= st.radius
+        assert st.sparks > 0
+        assert st.color == id.to_u8() && st.sound == id.to_u8()
+        assert st.behaviour <= dustfall.weapons.BEH_METEOR
+    }
+    assert dustfall.weapons.name(0) == "Thumper"
+    assert dustfall.weapons.name(19) == "Meteor Call"
+    assert dustfall.weapons.stats(3).behaviour == dustfall.weapons.BEH_SPLIT
+    assert dustfall.weapons.stats(6).behaviour == dustfall.weapons.BEH_BOUNCE
+    assert dustfall.weapons.stats(7).behaviour == dustfall.weapons.BEH_ROLL
+    assert dustfall.weapons.stats(5).behaviour == dustfall.weapons.BEH_FLARE
+    // Colours are distinct across the 20 weapons.
+    for a in 0..20u32 {
+        for b in (a + 1)..20u32 {
+            let ca = dustfall.palette.rgb(a.to_u8())
+            let cb = dustfall.palette.rgb(b.to_u8())
+            assert ca != cb
+        }
+    }
+}
+
+test "weapons: match deals 10 distinct weapons per player, seeded" {
+    let g = dustfall.sim.Game.new(1234)
+    let h = dustfall.sim.Game.new(1234)
+    let k = dustfall.sim.Game.new(1235)
+    // The wind draw comes before the deal, so the Phase 2 seed-1234 wind is unchanged.
+    assert g.wind == 6
+    let used_all = [0u8; 20]
+    for p in 0..2u64 {
+        for s in 0..10u64 {
+            let w = g.loadout[p][s]
+            assert w < 20
+            assert g.loadout[p][s] == h.loadout[p][s]
+            used_all[w.to_u64()] += 1
+        }
+    }
+    // Every weapon id 0..19 appears exactly once across both loadouts.
+    for id in 0..20u64 {
+        assert used_all[id] == 1
+    }
+    let diff: u32 = 0
+    for s in 0..10u64 {
+        if g.loadout[0][s] != k.loadout[0][s] || g.loadout[1][s] != k.loadout[1][s] { diff += 1 }
+    }
+    assert diff > 0
+    assert g.used[0] == 0 && g.used[1] == 0 && g.sel[0] == 0 && g.sel[1] == 0
+    assert g.current_weapon() == g.loadout[0][0]
+    assert g.mode == .Match
+}
+
+test "weapons: selection cycles unused slots and firing consumes the weapon once" {
+    let g = dustfall.sim.Game.new(2024)
+    // Mark slots 0 and 2 as used for player 1 and start on slot 1.
+    g.used[0] = 5u16
+    g.sel[0] = 1
+    assert g.current_weapon() == g.loadout[0][1]
+    assert g.select_weapon(1)
+    assert g.sel[0] == 3 && g.current_weapon() == g.loadout[0][3]
+    assert g.select_weapon(-1)
+    assert g.sel[0] == 1 && g.current_weapon() == g.loadout[0][1]
+    assert g.select_weapon(-1)
+    assert g.sel[0] == 9 && g.current_weapon() == g.loadout[0][9]
+    assert g.select_weapon(1)
+    assert g.sel[0] == 1
+    // Player 2's selection is untouched.
+    assert g.sel[1] == 0 && g.used[1] == 0
+
+    // Firing consumes the selected slot and auto-advances to the next unused one.
+    let f = dustfall.sim.Game.new(7)
+    assert f.load_scenario(0)
+    assert f.loadout[0][0] == 0 && f.loadout[0][1] == 0
+    assert f.fire()
+    assert f.used[0] == 1 && f.sel[0] == 1 && f.active_weapon == 0
+    assert f.used[1] == 0 && f.sel[1] == 0
+    let _ = run_until_turn_end(mut f)
+    assert f.turn == 1 && f.current_weapon() == 0
+    assert f.fire()
+    assert f.used[1] == 1 && f.sel[1] == 1
+    let _ = run_until_turn_end(mut f)
+    assert f.turn == 0 && f.volley == 1 && f.current_weapon() == 0
+    // Last weapon of a player: after firing slot 9 there is no unused slot left.
+    f.used[0] = 0x1FFu16
+    f.sel[0] = 9
+    assert f.fire()
+    assert f.used[0] == 0x3FFu16 && f.sel[0] == 10
+    assert f.current_weapon() == 255
+    let _ = run_until_turn_end(mut f)
+    // After the shot, no weapon is left for player 1: firing and selecting fail.
+    f.turn = 0
+    assert !f.fire()
+    assert !f.select_weapon(1)
+    assert !f.select_weapon(-1)
+}
+
+test "weapons: each weapon's points are capped per player per turn" {
+    let g = dustfall.sim.Game.new(1)
+    // Trident: 60 per blast, cap 120. Three direct blasts on the target score 60 + 60 + 0.
+    assert g.setup_range(dustfall.weapons.W_TRIDENT, 200, 700, 45, 60, 0, 450)
+    g.do_blast(dustfall.weapons.W_TRIDENT, 0, 700, 450)
+    g.do_blast(dustfall.weapons.W_TRIDENT, 0, 700, 450)
+    g.do_blast(dustfall.weapons.W_TRIDENT, 0, 700, 450)
+    assert g.scores[0] == 120 && g.scores[1] == 0
+    // Self-hits are capped per recipient too: six Hailstorm blasts on your own tank cap at 120.
+    assert g.setup_range(dustfall.weapons.W_HAILSTORM, 200, 700, 45, 60, 0, 450)
+    let k: u32 = 0
+    while k < 6 {
+        g.do_blast(dustfall.weapons.W_HAILSTORM, 0, 200, 450)
+        k += 1
+    }
+    assert g.scores[1] == 120 && g.scores[0] == 0
+}
+
+test "weapons: practice range has all weapons and unlimited shots and moves" {
+    let g = dustfall.sim.Game.new(5)
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    assert g.mode == .Practice && g.wind == 0 && g.current_weapon() == 0
+    // Any weapon can be selected, cycling through all 20 with wrap-around.
+    assert g.select_weapon(-1)
+    assert g.practice_weapon == 19 && g.current_weapon() == 19
+    assert g.select_weapon(1)
+    assert g.practice_weapon == 0
+    assert g.select_weapon(1)
+    assert g.practice_weapon == 1
+    assert g.select_weapon(-1)
+    assert g.practice_weapon == 0
+    // Unlimited shots: the weapon is not consumed and player 1 keeps the turn.
+    let _ = g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 0 && g.volley == 0
+    assert g.shots_fired == 1 && g.used[0] == 0
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.shots_fired == 2 && g.phase == .Aiming && g.turn == 0
+    // Unlimited moves in practice.
+    assert g.try_move(1)
+    for _ in 0..12 { g.step() }
+    assert g.moves_left[0] == dustfall.field.PRACTICE_MOVES
+}
+
+test "weapons: practice target moves, map resets, and mode switches to a dealt match" {
+    let g = dustfall.sim.Game.new(5)
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    // Move the target with input actions 12 / 11.
+    let tx0 = g.tanks[1].x
+    assert g.input(dustfall.sim.INPUT_TARGET_RIGHT, true)
+    assert g.tanks[1].x == tx0 + 24 && g.tanks[1].y == g.terrain.surface_y(tx0 + 24)
+    assert g.input(dustfall.sim.INPUT_TARGET_LEFT, true)
+    assert g.tanks[1].x == tx0
+    // Target cannot leave the field.
+    g.tanks[1] = dustfall.tank.Tank { x: 933, y: 450, aim: 135, power: 70, color: 1 }
+    assert !g.input(dustfall.sim.INPUT_TARGET_RIGHT, true)
+    assert g.tanks[1].x == 933
+    // Reset map: fresh terrain, scores cleared, chosen weapon kept, still practice.
+    g.practice_weapon = 4
+    let h0 = g.terrain.hash()
+    assert g.input(dustfall.sim.INPUT_RESET_MAP, true)
+    assert g.terrain.hash() != h0
+    assert g.mode == .Practice && g.phase == .Aiming && g.scores[0] == 0 && g.scores[1] == 0
+    assert g.practice_weapon == 4 && g.wind == 0
+    assert g.tanks[0].y == g.terrain.surface_y(g.tanks[0].x)
+    assert g.tanks[1].y == g.terrain.surface_y(g.tanks[1].x)
+    // Switching to match deals fresh loadouts and a real wind.
+    assert g.set_mode(0)
+    assert g.mode == .Match && g.turn == 0 && g.phase == .Aiming
+    assert g.wind >= dustfall.field.WIND_MIN && g.wind <= dustfall.field.WIND_MAX
+    let a = g.loadout[0][0]
+    let b = g.loadout[0][1]
+    assert a != b && g.current_weapon() == a
+}
+
+// ------------------------------------------------------------ Batch A ------
+
+test "weapons: Thumper is the basic blast (radius 34, 100 points, cap 100)" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let ev = g.pop_event()
+    assert dustfall.sim.event_code(ev) == dustfall.sim.EVENT_FIRED
+    assert dustfall.sim.event_c(ev) == 60
+    let steps = run_until_turn_end(mut g)
+    assert steps == 204
+    assert g.impact_x == 634 && g.impact_y == 450 && g.crater_px == 1847
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    // Direct hit: 100 points, then capped (second blast on the same turn scores 0).
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_THUMPER, 200, 700, 45, 60, 0, 450)
+    h.do_blast(dustfall.weapons.W_THUMPER, 0, 700, 450)
+    assert h.scores[0] == 100
+    h.do_blast(dustfall.weapons.W_THUMPER, 0, 700, 450)
+    assert h.scores[0] == 100
+}
+
+test "weapons: Big Anvil has a wide crater and 80-point cap" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_BIG_ANVIL, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 634 && g.impact_y == 450
+    // Crater radius 54: count pixels inside the circle below the flat surface.
+    let r = 54
+    let expected: u32 = 0
+    let y: i32 = 450
+    while y <= 450 + r {
+        let x: i32 = 634 - r
+        while x <= 634 + r {
+            let dx = x - 634
+            let dy = y - 450
+            if dx * dx + dy * dy <= r * r { expected += 1 }
+            x += 1
+        }
+        y += 1
+    }
+    assert g.crater_px == expected
+    assert g.crater_px > 4000
+    assert !g.terrain.solid(634, 450 + 52) && g.terrain.solid(634, 450 + 55)
+    // Direct hit: 80 points, capped at 80.
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_BIG_ANVIL, 200, 700, 45, 60, 0, 450)
+    h.do_blast(dustfall.weapons.W_BIG_ANVIL, 0, 700, 450)
+    assert h.scores[0] == 80
+    h.do_blast(dustfall.weapons.W_BIG_ANVIL, 0, 700, 450)
+    assert h.scores[0] == 80
+}
+
+test "weapons: Pinpoint has a tiny crater" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_PINPOINT, 200, 800, 45, 60, 0, 450)
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 634 && g.impact_y == 450
+    // Crater radius 16: 415 pixels below the old flat surface.
+    assert g.crater_px == 415
+    assert !g.terrain.solid(634, 450 + 15) && g.terrain.solid(634, 450 + 17)
+    assert g.scores[0] == 0 && g.scores[1] == 0
+}
+
+test "weapons: Pinpoint scores 150 and caps there" {
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_PINPOINT, 200, 700, 45, 60, 0, 450)
+    h.do_blast(dustfall.weapons.W_PINPOINT, 0, 700, 450)
+    assert h.scores[0] == 150
+    h.do_blast(dustfall.weapons.W_PINPOINT, 0, 700, 450)
+    assert h.scores[0] == 150
+    // A target 140 px from the blast scores nothing (falloff radius 34).
+    assert h.setup_range(dustfall.weapons.W_PINPOINT, 200, 800, 45, 60, 0, 450)
+    h.do_blast(dustfall.weapons.W_PINPOINT, 0, 700, 450)
+    assert h.scores[0] == 0
+}
+
+test "weapons: Trident splits into three shells at apex, all three settle, cap 120" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_TRIDENT, 200, 800, 45, 70, 0, 450)
+    assert g.fire()
+    let ev = g.pop_event()
+    assert dustfall.sim.event_code(ev) == dustfall.sim.EVENT_FIRED
+    assert dustfall.sim.event_c(ev) == (70 | (3 << 8))
+    // Fly until the apex split produces three shells.
+    let split_seen = false
+    let steps: u32 = 0
+    while g.phase == .InFlight && steps < 600 && !split_seen {
+        g.step()
+        if active_projectiles(g) == 3 { split_seen = true }
+    }
+    assert split_seen && g.phase == .InFlight
+    let _ = run_until_settling(mut g)
+    assert g.phase == .Settling
+    let events = pop_all(mut g)
+    assert count_code(events, dustfall.sim.EVENT_EXPLODED) == 3
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 0 && g.shots_fired == 1
+    // Fingerprint: 3 shells land around the same area; the middle one is the parent's path.
+    assert g.impact_x == 649
+    assert g.terrain.hash() == 0x49777F2E5D9F9398
+    // Cap: 60 per blast, cap 120 â†’ three direct blasts score 60 + 60 + 0.
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_TRIDENT, 200, 700, 45, 60, 0, 450)
+    h.do_blast(dustfall.weapons.W_TRIDENT, 0, 700, 450)
+    h.do_blast(dustfall.weapons.W_TRIDENT, 0, 700, 450)
+    h.do_blast(dustfall.weapons.W_TRIDENT, 0, 700, 450)
+    assert h.scores[0] == 120 && h.scores[1] == 0
+    assert count_code(pop_all(mut h), dustfall.sim.EVENT_TANK_HIT) == 2
+}
+
+test "weapons: Hailstorm bursts into eight bomblets, all settle, cap 120" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_HAILSTORM, 200, 800, 45, 70, 0, 450)
+    assert g.fire()
+    let burst_seen = false
+    let steps: u32 = 0
+    while g.phase == .InFlight && steps < 600 && !burst_seen {
+        g.step()
+        if active_projectiles(g) == 8 { burst_seen = true }
+    }
+    assert burst_seen && g.phase == .InFlight
+    let _ = run_until_settling(mut g)
+    assert g.phase == .Settling
+    let events = pop_all(mut g)
+    assert count_code(events, dustfall.sim.EVENT_EXPLODED) == 8
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 0 && g.shots_fired == 1
+    // Fingerprint: the 8 bomblets crater the field around the apex landing area.
+    assert g.terrain.hash() == 0x470CFCDDF7187D28
+    // Cap: 30 per bomblet, cap 120 â†’ four hits score, the fifth and sixth score nothing.
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_HAILSTORM, 200, 700, 45, 60, 0, 450)
+    let k: u32 = 0
+    while k < 6 {
+        h.do_blast(dustfall.weapons.W_HAILSTORM, 0, 700, 450)
+        k += 1
+    }
+    assert h.scores[0] == 120 && h.scores[1] == 0
+}
+
+test "weapons: Lantern Rain releases six slow flares that burst, cap 105" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_LANTERN_RAIN, 200, 800, 45, 70, 0, 450)
+    assert g.fire()
+    let flares_seen = false
+    let steps: u32 = 0
+    while g.phase == .InFlight && steps < 600 && !flares_seen {
+        g.step()
+        if active_projectiles(g) == 6 { flares_seen = true }
+    }
+    assert flares_seen && g.phase == .InFlight
+    // All six active projectiles are slow flares (kind 3) with a running fuse.
+    let i = 0u64
+    while i < dustfall.proj.MAX_PROJECTILES {
+        if g.projectiles[i].active {
+            assert g.projectiles[i].kind == dustfall.proj.PK_FLARE
+            assert g.projectiles[i].fuse > 0 && g.projectiles[i].fuse <= 300
+        }
+        i += 1
+    }
+    let _ = run_until_settling(mut g)
+    let events = pop_all(mut g)
+    assert count_code(events, dustfall.sim.EVENT_EXPLODED) == 6
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.shots_fired == 1
+    assert g.terrain.hash() == 0x8B6734A76B0D1705
+    // Cap: 35 per flare, cap 105 â†’ 35 + 35 + 35 then nothing.
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_LANTERN_RAIN, 200, 700, 45, 60, 0, 450)
+    h.do_blast(dustfall.weapons.W_LANTERN_RAIN, 0, 700, 450)
+    h.do_blast(dustfall.weapons.W_LANTERN_RAIN, 0, 700, 450)
+    h.do_blast(dustfall.weapons.W_LANTERN_RAIN, 0, 700, 450)
+    h.do_blast(dustfall.weapons.W_LANTERN_RAIN, 0, 700, 450)
+    assert h.scores[0] == 105
+}
+
+test "weapons: Skipjack bounces off the ground before bursting, cap 80" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.setup_range(dustfall.weapons.W_SKIPJACK, 200, 800, 45, 70, 0, 450)
+    assert g.fire()
+    let bounces: u32 = 0
+    let steps: u32 = 0
+    while g.phase == .InFlight && steps < 3000 {
+        g.step()
+        steps += 1
+        let p = g.projectiles[0]
+        if p.active {
+            let used = 3 - p.bounces_left.to_u32()
+            if used > bounces { bounces = used }
+        }
+    }
+    assert g.phase == .Settling
+    assert bounces >= 2
+    let events = pop_all(mut g)
+    assert count_code(events, dustfall.sim.EVENT_EXPLODED) == 1
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming
+    // It bounced well past the plain first-contact point (about x = 720).
+    assert g.impact_x > 760
+    assert g.terrain.hash() == 0x2470BB45B2CF3E40
+    // Cap 80: one direct blast scores 80, a second scores nothing.
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_SKIPJACK, 200, 700, 45, 60, 0, 450)
+    h.do_blast(dustfall.weapons.W_SKIPJACK, 0, 700, 450)
+    assert h.scores[0] == 80
+    h.do_blast(dustfall.weapons.W_SKIPJACK, 0, 700, 450)
+    assert h.scores[0] == 80
+}
+
+test "weapons: Tumbler rolls downhill after first contact, then bursts, cap 85" {
+    let g = dustfall.sim.Game.new(42)
+    // Flat 550 floor, a raised ledge at x <= 150 (top 300) and a 1:1 slope down to x = 400.
+    assert g.setup_range(dustfall.weapons.W_TUMBLER, 100, 900, 0, 20, 0, 550)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(0, 550, 959, 599, true)
+    let r: i32 = 0
+    while r <= 250 {
+        let y = 300 + r
+        g.terrain.fill_rect(0, y, 150 + r, y, true)
+        r += 1
+    }
+    g.tanks[0] = dustfall.tank.Tank { x: 100, y: 300, aim: 0, power: 20, color: 0 }
+    g.tanks[1] = dustfall.tank.Tank { x: 900, y: 550, aim: 135, power: 70, color: 1 }
+    assert g.fire()
+    // Fly until the roller touches the slope and starts rolling.
+    let roll_start_x = 0
+    let rolled = false
+    let steps: u32 = 0
+    while g.phase == .InFlight && steps < 600 && !rolled {
+        g.step()
+        steps += 1
+        if g.projectiles[0].active && g.projectiles[0].rolling {
+            rolled = true
+            roll_start_x = (g.projectiles[0].x >> 16).to_i32()
+        }
+    }
+    assert rolled && roll_start_x > 180 && roll_start_x < 230
+    let _ = run_until_settling(mut g)
+    assert g.phase == .Settling
+    // It rolled downhill along the slope and across the floor before bursting.
+    assert g.impact_x > roll_start_x + 150
+    assert g.impact_y == 550
+    let events = pop_all(mut g)
+    assert count_code(events, dustfall.sim.EVENT_EXPLODED) == 1
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming
+    assert g.terrain.hash() == 0x9353116825A56E33
+    // Cap 85.
+    let h = dustfall.sim.Game.new(1)
+    assert h.setup_range(dustfall.weapons.W_TUMBLER, 200, 700, 45, 60, 0, 450)
+    h.do_blast(dustfall.weapons.W_TUMBLER, 0, 700, 450)
+    assert h.scores[0] == 85
+    h.do_blast(dustfall.weapons.W_TUMBLER, 0, 700, 450)
+    assert h.scores[0] == 85
+}
+
+test "weapons: buried, moved and edge tanks do not break turns" {
+    let g = dustfall.sim.Game.new(7)
+    assert g.load_scenario(0)
+    // Bury player 1's tank under 50 px of fresh dirt.
+    g.terrain.fill_rect(170, 400, 230, 449, true)
+    assert g.terrain.surface_y(200) == 400
+    g.explode(700, 450)
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 1
+    // The buried tank is lifted onto the new surface after settling.
+    assert g.tanks[0].y == g.terrain.surface_y(g.tanks[0].x)
+    // Tanks at the field edges can fire and settle normally.
+    g.phase = .Aiming
+    g.turn = 0
+    g.tanks[0] = dustfall.tank.Tank { x: 26, y: g.terrain.surface_y(26), aim: 90, power: 40, color: 0 }
+    g.tanks[1] = dustfall.tank.Tank { x: 933, y: g.terrain.surface_y(933), aim: 90, power: 0, color: 1 }
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 1
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 0 && g.volley == 1
+    // The tank at the right edge is still inside the field.
+    assert g.tanks[1].x == 933 && g.tanks[1].y <= 599 && g.tanks[1].y >= 0
+}
