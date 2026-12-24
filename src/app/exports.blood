@@ -7,19 +7,20 @@ struct Session {
     game: dustfall.sim.Game
 }
 
-/// Creates a game for `seed`; returns an opaque handle (0 is never valid).
+/// Creates a match for `seed`; returns an opaque handle (0 is never valid).
 @export("df_new")
 pub fn df_new(seed: u64) -> u64 {
     std.hot.box_new<Session>(Session { game: dustfall.sim.Game.new(seed) })
 }
 
-/// Frees a game handle.
+/// Frees a match handle.
 @export("df_free")
 pub fn df_free(handle: u64) -> bool {
     std.hot.try_box_drop<Session>(handle)
 }
 
-/// Input action (1 left, 2 right, 3 power up, 4 power down, 5 fire, 6 new map), `down` = pressed.
+/// Input action: 1 left, 2 right, 3 power up, 4 power down, 5 fire, 6 move left,
+/// 7 move right, 8 rematch. `down` = pressed. Ignored by the core when not allowed.
 @export("df_input")
 pub fn df_input(handle: u64, action: u32, down: bool) -> bool {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }
@@ -41,25 +42,65 @@ pub fn df_step(handle: u64, steps: u32) -> u32 {
     n
 }
 
-/// Pops the next event code (1 Fired, 2 Exploded, 3 NewMap), or 0 when empty.
+/// Pops the next packed event (`code | a << 8 | b << 24 | c << 40`), or 0 when empty.
+/// Codes: 1 Fired (a shooter, b angle, c power), 2 Exploded (a x, b y, c crater px),
+/// 3 NewMap, 4 TankHit (a victim, b points, c scorer), 5 Turn (a next player, b volley),
+/// 6 Dirt (a cells detached), 7 MatchEnd (a winner 1/2/3, b score0, c score1).
 @export("df_pop_event")
-pub fn df_pop_event(handle: u64) -> u32 {
-    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
+pub fn df_pop_event(handle: u64) -> u64 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u64 }
     defer { std.hot.box_put<Session>(handle, move s) }
     s.game.pop_event()
 }
 
-/// Packed HUD state: bits 0..7 angle, 8..15 power, 16..17 phase (0 Aiming, 1 InFlight, 2 Blast).
+/// Packed HUD state (u64):
+///   bits 0..7   active tank angle (0..180)
+///   bits 8..15  active tank power (0..100)
+///   bits 16..18 phase (0 Aiming, 1 InFlight, 2 Settling, 3 Results)
+///   bit  19     turn (0 or 1)
+///   bits 20..23 volley index (0-based, 0..9)
+///   bits 24..29 wind + 32 (wind in -10..10)
+///   bits 30..32 moves left player 1
+///   bits 33..35 moves left player 2
+///   bits 36..46 score player 1 (0..1000)
+///   bits 47..57 score player 2 (0..1000)
+///   bits 58..59 winner (0 none, 1 P1, 2 P2, 3 draw)
+///   bit  60     tank slide animation running
 @export("df_hud")
-pub fn df_hud(handle: u64) -> u32 {
-    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
+pub fn df_hud(handle: u64) -> u64 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u64 }
     defer { std.hot.box_put<Session>(handle, move s) }
-    let phase_tag: u32 = match s.game.phase {
+    let g = s.game
+    let t = g.tanks[g.turn.to_u64()]
+    let phase_tag: u64 = match g.phase {
         .Aiming => 0,
         .InFlight => 1,
-        .Blast => 2,
+        .Settling => 2,
+        .Results => 3,
     }
-    s.game.angle.to_u32() | (s.game.power.to_u32() << 8) | (phase_tag << 16)
+    let v: u64 = t.aim.to_u64() & 255
+    v |= (t.power.to_u64() & 255) << 8
+    v |= phase_tag << 16
+    v |= g.turn.to_u64() << 19
+    v |= (g.volley.to_u64() & 15) << 20
+    v |= ((g.wind + 32).to_u64() & 63) << 24
+    v |= (g.moves_left[0].to_u64() & 7) << 30
+    v |= (g.moves_left[1].to_u64() & 7) << 33
+    v |= (g.scores[0].to_u64() & 2047) << 36
+    v |= (g.scores[1].to_u64() & 2047) << 47
+    v |= (g.winner.to_u64() & 3) << 58
+    v |= (if g.move_anim.active { 1u64 } else { 0u64 }) << 60
+    v
+}
+
+/// Tank `idx` (0 or 1) position packed as `x | (y << 16)`.
+@export("df_tank")
+pub fn df_tank(handle: u64, idx: u32) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    if idx > 1 { return 0u32 }
+    let t = s.game.tanks[idx.to_u64()]
+    (t.x.to_u32() & 0xFFFF) | (t.y.to_u32() << 16)
 }
 
 /// Renders the current frame into `out` (960 * 600 * 4 RGBA bytes). Returns bytes written.
@@ -78,20 +119,25 @@ pub fn df_terrain_hash(handle: u64) -> u64 {
     s.game.terrain.hash()
 }
 
-/// Debug/test pack: phase (bits 0..1), impact x (2..11), impact y (12..21), crater pixels (22..37).
+/// Debug/test pack: phase (bits 0..2), impact x (3..12), impact y (13..22),
+/// crater pixels (23..38), last shot exploded (bit 39).
 @export("df_debug")
 pub fn df_debug(handle: u64) -> u64 {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u64 }
     defer { std.hot.box_put<Session>(handle, move s) }
-    let phase_tag: u64 = match s.game.phase {
+    let g = s.game
+    let phase_tag: u64 = match g.phase {
         .Aiming => 0,
         .InFlight => 1,
-        .Blast => 2,
+        .Settling => 2,
+        .Results => 3,
     }
-    phase_tag
-        | (s.game.impact_x.to_u64() << 2)
-        | (s.game.impact_y.to_u64() << 12)
-        | (s.game.crater_px.to_u64() << 22)
+    let v: u64 = phase_tag
+    v |= (g.impact_x.to_u64() & 1023) << 3
+    v |= (g.impact_y.to_u64() & 1023) << 13
+    v |= (g.crater_px.to_u64() & 0xFFFF) << 23
+    v |= (if g.last_blast { 1u64 } else { 0u64 }) << 39
+    v
 }
 
 /// True when terrain cell `(x, y)` is solid (for the Node Wasm checks).
@@ -102,7 +148,7 @@ pub fn df_debug_solid(handle: u64, x: i32, y: i32) -> bool {
     s.game.terrain.solid(x, y)
 }
 
-/// Loads a fixed test scenario (0 = known shot, 1 = 1 px wall). Test/debug only.
+/// Loads a fixed test scenario (ids 0..6, see sim.Game.load_scenario). Test/debug only.
 @export("df_test_scenario")
 pub fn df_test_scenario(handle: u64, id: u32) -> bool {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }

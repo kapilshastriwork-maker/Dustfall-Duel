@@ -18,7 +18,10 @@ pub const TRAIL_CAP: u32 = 192
 @derive(Copy, Eq)
 pub enum Outcome {
     Flying
+    /// Hit solid terrain at pixel `(x, y)`.
     Impact { x: i32, y: i32 }
+    /// Left the field through the left side, right side or bottom.
+    Gone
 }
 
 @derive(Copy, Eq)
@@ -36,6 +39,8 @@ pub struct Shell {
     /// Velocity in Q16.16 pixels per second.
     pub vx: i64
     pub vy: i64
+    /// Wind acceleration in Q16.16 pixels/second added to `vx` every step.
+    pub wind_step: i64
     /// Steps spent in flight.
     pub age: u32
     /// Ring buffer of past positions (oldest at `trail_at(0)`).
@@ -51,6 +56,7 @@ pub fn Shell.idle() -> Shell {
         y: 0,
         vx: 0,
         vy: 0,
+        wind_step: 0,
         age: 0,
         trail: [TrailPoint { x: 0, y: 0 }; 192],
         trail_len: 0,
@@ -59,11 +65,14 @@ pub fn Shell.idle() -> Shell {
 }
 
 /// Launches from `(x_fp, y_fp)` with `vx = cos(angle) * power * k`, `vy = -sin(angle) * power * k`.
-pub fn Shell.launch(x_fp: i64, y_fp: i64, angle_deg: i32, power: i32) -> Shell {
+/// `wind` is a signed acceleration in px/s^2 (+ blows right), added to `vx` every step.
+pub fn Shell.launch(x_fp: i64, y_fp: i64, angle_deg: i32, power: i32, wind: i32) -> Shell {
     let p = clamp_i32(power, 0, 100).to_i64()
     let vx = dustfall.trig.cos_q16(angle_deg) * p * dustfall.field.POWER_SCALE
     let vy = -dustfall.trig.sin_q16(angle_deg) * p * dustfall.field.POWER_SCALE
-    Shell.launch_with_velocity(x_fp, y_fp, vx, vy)
+    let s = Shell.launch_with_velocity(x_fp, y_fp, vx, vy)
+    s.wind_step = (wind.to_i64() * FP) / DT_DEN
+    s
 }
 
 /// Explicit-velocity launch (used by tests and, later, special weapons).
@@ -108,6 +117,7 @@ pub fn Shell.step(mut s: Shell, terrain: dustfall.terrain.Terrain) -> Outcome {
         s.push_trail()
         return .Impact { x: sx, y: sy }
     }
+    s.vx += s.wind_step
     s.vy += GRAVITY_STEP
     // Q16.16 px/s divided by 120 steps/s gives Q16.16 px per step.
     let dx = s.vx / DT_DEN
@@ -125,15 +135,13 @@ pub fn Shell.step(mut s: Shell, terrain: dustfall.terrain.Terrain) -> Outcome {
         let py = y0 + (dy * i) / steps
         let tx = (px >> 16).to_i32()
         let ty = (py >> 16).to_i32()
-        // Leaving the field sideways or through the bottom counts as an impact at the edge.
+        // Leaving the field sideways or through the bottom ends the flight (no explosion).
         if tx < 0 || tx >= W || ty >= H {
-            let cx = clamp_i32(tx, 0, W - 1)
-            let cy = clamp_i32(ty, 0, H - 1)
             s.x = px
             s.y = py
             s.active = false
             s.push_trail()
-            return .Impact { x: cx, y: cy }
+            return .Gone
         }
         // Above the field (ty < 0) the shell keeps flying.
         if ty >= 0 && terrain.solid(tx, ty) {

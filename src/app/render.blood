@@ -18,8 +18,12 @@ pub fn draw(g: dustfall.sim.Game, mut out: [u8]) -> u32 {
     draw_stars(mut out)
     draw_ridges(mut out, tops)
     draw_terrain(g, tops, mut out)
-    draw_tank(mut out, g.player, g.angle)
-    draw_tank(mut out, g.enemy, g.enemy.aim)
+    draw_dirt(g, mut out)
+    draw_tank(mut out, g.tanks[0])
+    draw_tank(mut out, g.tanks[1])
+    if g.phase != .Results {
+        draw_active_marker(g, mut out)
+    }
     draw_shell_and_trail(g, mut out)
     draw_above_marker(g, mut out)
     draw_blast(g, mut out)
@@ -213,7 +217,8 @@ priv fn soil_color(y: i32) -> (i32, i32, i32) {
 // ---------------------------------------------------------------- tanks ----
 
 /// Draws one original "dune buggy" gun platform resting on its ground row.
-priv fn draw_tank(mut out: [u8], t: dustfall.tank.Tank, aim: i32) {
+priv fn draw_tank(mut out: [u8], t: dustfall.tank.Tank) {
+    let aim = t.aim
     let cx = t.x
     let bottom = t.y - 1
     let (br, bg, bb): (i32, i32, i32) = if t.color == 0 { (34, 190, 184) } else { (236, 88, 112) }
@@ -336,8 +341,39 @@ priv fn draw_tank(mut out: [u8], t: dustfall.tank.Tank, aim: i32) {
 
 // ----------------------------------------------------- shell and effects ----
 
+/// Falling dirt cells: two-pixel streaks in a lighter tint of the local soil.
+priv fn draw_dirt(g: dustfall.sim.Game, mut out: [u8]) {
+    for c in g.dirt {
+        let y = (c.y >> 16).to_i32()
+        let (r, gr, b) = soil_color(clamp_i32(y, 0, H - 1))
+        put(mut out, c.x, y, r + 34, gr + 26, b + 16)
+        put(mut out, c.x, y - 1, r + 12, gr + 8, b + 4)
+    }
+}
+
+/// Small bobbing chevron above the tank whose turn it is.
+priv fn draw_active_marker(g: dustfall.sim.Game, mut out: [u8]) {
+    let t = g.tanks[g.turn.to_u64()]
+    let cx = t.x
+    let bob = ((g.tick / 7) % 2).to_i32() * 2
+    let top = t.y - dustfall.tank.HEIGHT - 14 + bob
+    let (r, gr, b): (i32, i32, i32) = if g.turn == 0 { (90, 240, 225) } else { (255, 130, 165) }
+    add_circle(mut out, cx, top + 4, 11, r, gr, b, 70)
+    // Downward triangle: wide at the top, apex at the bottom.
+    let row: i32 = 0
+    while row < 7 {
+        let half = 6 - row
+        let x = cx - half
+        while x <= cx + half {
+            put(mut out, x, top + row, r, gr, b)
+            x += 1
+        }
+        row += 1
+    }
+}
+
 priv fn draw_shell_and_trail(g: dustfall.sim.Game, mut out: [u8]) {
-    if g.phase != .InFlight && g.phase != .Blast { return }
+    if g.phase != .InFlight && g.phase != .Settling { return }
     let n = g.shell.trail_len
     if n > 0 {
         let ni = n.to_i32()
@@ -396,9 +432,10 @@ priv fn draw_above_marker(g: dustfall.sim.Game, mut out: [u8]) {
 }
 
 priv fn draw_blast(g: dustfall.sim.Game, mut out: [u8]) {
-    if g.phase != .Blast { return }
+    if g.phase != .Settling || !g.last_blast { return }
     let age = g.blast_steps.to_i32()
     let total = dustfall.field.BLAST_STEPS.to_i32()
+    if age >= total { return }
     let left = total - age
     // Impact flash.
     if age < 12 {
@@ -422,8 +459,8 @@ priv fn draw_blast(g: dustfall.sim.Game, mut out: [u8]) {
 priv fn draw_particles(g: dustfall.sim.Game, mut out: [u8]) {
     for p in g.particles {
         if p.life > 0 {
-            let x = (p.x >> 16).to_i32()
-            let y = (p.y >> 16).to_i32()
+            let x = p.x >> 16
+            let y = p.y >> 16
             let k = (p.life.to_i32() * 255) / p.max_life.to_i32()
             let (r, gr, b) = particle_color(p.color)
             if p.size >= 2 {

@@ -1,0 +1,58 @@
+namespace dustfall.tests.scoring
+
+priv fn tank_at(x: i32, y: i32) -> dustfall.tank.Tank {
+    dustfall.tank.Tank { x, y, aim: 45, power: 60, color: 0 }
+}
+
+test "scoring: direct hit on the hitbox scores 100" {
+    let t = tank_at(500, 450)
+    // Hitbox: x 474..526, y 421..450.
+    assert dustfall.scoring.hitbox_distance(500, 435, t) == 0
+    assert dustfall.scoring.blast_points(500, 435, t) == 100
+    assert dustfall.scoring.blast_points(474, 421, t) == 100
+    assert dustfall.scoring.blast_points(526, 450, t) == 100
+    assert dustfall.scoring.blast_points(500, 449, t) == 100
+    // (450, 460) is 24 px left of the hitbox and 10 px below it: distance 26 -> 56 points.
+    assert dustfall.scoring.hitbox_distance(450, 460, t) == 26
+    assert dustfall.scoring.blast_points(450, 460, t) == 56
+}
+
+test "scoring: points fall linearly to zero at 60 px from the hitbox" {
+    let t = tank_at(500, 450)
+    // 30 px to the right of the hitbox edge (x = 526): distance 30 -> 50 points.
+    assert dustfall.scoring.hitbox_distance(556, 440, t) == 30
+    assert dustfall.scoring.blast_points(556, 440, t) == 50
+    // 30 px above the top edge (y = 421): distance 30 -> 50 points.
+    assert dustfall.scoring.blast_points(500, 391, t) == 50
+    // 30 px left of the left edge (x = 474).
+    assert dustfall.scoring.blast_points(444, 450, t) == 50
+    // 10 px below the ground contact row is 10 px from the hitbox bottom -> 83 points.
+    assert dustfall.scoring.hitbox_distance(500, 460, t) == 10
+    assert dustfall.scoring.blast_points(500, 460, t) == 83
+}
+
+test "scoring: linear falloff boundary values" {
+    let t = tank_at(500, 450)
+    // Distances 0..60 map to floor(100 * (60 - d) / 60).
+    assert dustfall.scoring.blast_points(526, 450, t) == 100
+    assert dustfall.scoring.blast_points(527, 450, t) == 98
+    assert dustfall.scoring.blast_points(526 + 12, 450, t) == 80
+    assert dustfall.scoring.blast_points(526 + 30, 450, t) == 50
+    assert dustfall.scoring.blast_points(526 + 59, 450, t) == 1
+    assert dustfall.scoring.blast_points(526 + 60, 450, t) == 0
+    assert dustfall.scoring.blast_points(526 + 300, 450, t) == 0
+    // Diagonal distances use the Euclidean distance to the rectangle corner.
+    // (dx, dy) = (18, 24) -> 30 -> 50 points; (36, 48) -> 60 -> 0 points.
+    assert dustfall.scoring.hitbox_distance(526 + 18, 421 - 24, t) == 30
+    assert dustfall.scoring.blast_points(526 + 18, 421 - 24, t) == 50
+    assert dustfall.scoring.hitbox_distance(526 + 36, 421 - 48, t) == 60
+    assert dustfall.scoring.blast_points(526 + 36, 421 - 48, t) == 0
+}
+
+test "scoring: match outcome" {
+    assert dustfall.scoring.outcome(100, 0) == 1
+    assert dustfall.scoring.outcome(0, 100) == 2
+    assert dustfall.scoring.outcome(50, 50) == 3
+    assert dustfall.scoring.outcome(1000, 999) == 1
+    assert dustfall.scoring.outcome(0, 0) == 3
+}

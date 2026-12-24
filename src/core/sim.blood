@@ -1,19 +1,24 @@
 /// Game state and the fixed 120 Hz step. Pure rules: no clock, no platform calls.
 /// The host only feeds input actions and whole step counts; everything else
-/// (aim, ballistics, crater, sparks, events) happens here deterministically.
+/// (turn order, aim, movement, wind, ballistics, scoring, falling dirt, tank drops,
+/// sparks, events) happens here deterministically.
 namespace dustfall.sim
 
 const W: i32 = 960
 const H: i32 = 600
+const FP: i64 = 65536
 
 @derive(Copy, Eq)
 pub enum Phase {
-    /// Player can change angle/power and fire.
+    /// Active player can change aim/power, move, and fire.
     Aiming
-    /// One shell is in flight.
+    /// One shell is in flight; all input is ignored.
     InFlight
-    /// Crater has been carved; waiting a short settle time before aiming resumes.
-    Blast
+    /// Crater carved: unsupported dirt falls, then tanks drop, then the turn ends.
+    /// All input is ignored.
+    Settling
+    /// Match over: only Rematch is accepted.
+    Results
 }
 
 /// Input actions sent by the host (same values as the `df_input` export).
@@ -22,35 +27,97 @@ pub const INPUT_RIGHT: u32 = 2
 pub const INPUT_POWER_UP: u32 = 3
 pub const INPUT_POWER_DOWN: u32 = 4
 pub const INPUT_FIRE: u32 = 5
-pub const INPUT_NEW_MAP: u32 = 6
+pub const INPUT_MOVE_LEFT: u32 = 6
+pub const INPUT_MOVE_RIGHT: u32 = 7
+pub const INPUT_REMATCH: u32 = 8
 
 /// Events emitted by the core (same values as the `df_pop_event` export).
+/// Each event is packed as `code | a << 8 | b << 24 | c << 40` (three 16-bit fields).
 pub const EVENT_FIRED: u32 = 1
 pub const EVENT_EXPLODED: u32 = 2
 pub const EVENT_NEW_MAP: u32 = 3
+pub const EVENT_TANK_HIT: u32 = 4
+pub const EVENT_TURN: u32 = 5
+pub const EVENT_DIRT: u32 = 6
+pub const EVENT_MATCH_END: u32 = 7
+
+/// Winner codes (also used by the HUD): 0 none yet, 1 player 1, 2 player 2, 3 draw.
+pub const WINNER_NONE: u8 = 0
+pub const WINNER_P1: u8 = 1
+pub const WINNER_P2: u8 = 2
+pub const WINNER_DRAW: u8 = 3
 
 const HOLD_LEFT: u32 = 1
 const HOLD_RIGHT: u32 = 2
 const HOLD_UP: u32 = 4
 const HOLD_DOWN: u32 = 8
 
+/// Packs an event: code in bits 0..7, three 16-bit payload fields above it.
+pub fn pack_event(code: u32, a: u32, b: u32, c: u32) -> u64 {
+    (code & 0xFF).to_u64()
+        | ((a & 0xFFFF).to_u64() << 8)
+        | ((b & 0xFFFF).to_u64() << 24)
+        | ((c & 0xFFFF).to_u64() << 40)
+}
+
+pub fn event_code(e: u64) -> u32 { (e & 0xFF).to_u32() }
+pub fn event_a(e: u64) -> u32 { ((e >> 8) & 0xFFFF).to_u32() }
+pub fn event_b(e: u64) -> u32 { ((e >> 24) & 0xFFFF).to_u32() }
+pub fn event_c(e: u64) -> u32 { ((e >> 40) & 0xFFFF).to_u32() }
+
+/// Slide animation state for one move.
+@derive(Copy)
+pub struct MoveAnim {
+    pub active: bool
+    pub from_x: i32
+    pub from_y: i32
+    pub to_x: i32
+    pub to_y: i32
+    pub step: u32
+}
+
 pub struct Game {
     pub terrain: dustfall.terrain.Terrain
-    pub player: dustfall.tank.Tank
-    pub enemy: dustfall.tank.Tank
-    pub angle: i32
-    pub power: i32
+    /// `tanks[0]` is player 1 (teal), `tanks[1]` is player 2 (coral).
+    pub tanks: [dustfall.tank.Tank; 2]
+    /// Active player: 0 or 1.
+    pub turn: u8
+    /// 0-based volley index (0..MAX_VOLLEYS-1); one volley is one shot per player.
+    pub volley: u32
+    /// Wind acceleration for the current volley (px/s^2, + blows right).
+    pub wind: i32
+    pub scores: [u32; 2]
+    pub moves_left: [u32; 2]
     pub phase: Phase
+    /// 0 = not decided, 1 = P1, 2 = P2, 3 = draw.
+    pub winner: u8
     pub shell: dustfall.ballistics.Shell
     pub particles: Vec<dustfall.fx.Particle>
+    /// Falling dirt cells for the current settle.
+    pub dirt: Vec<dustfall.settle.DirtCell>
+    /// Reused work buffers for the falling-dirt support check.
+    pub work: dustfall.settle.Work
     pub rng: dustfall.rng.Rng
     pub seed: u64
     pub map_index: u32
     pub tick: u64
+    /// Steps spent in Settling (drives the blast flash and the settle timers).
     pub blast_steps: u32
+    /// Steps Settling stage 0 waits before the tank drop (BLAST_STEPS or MISS_SETTLE_STEPS).
+    pub blast_target: u32
+    /// Settling sub-stage: 0 = blast/dirt falling, 1 = tanks dropping.
+    pub settle_stage: u8
+    /// Dirt cells detached by the last explosion.
+    pub dirt_fell: u32
+    /// True when the last shot exploded (vs left the field).
+    pub last_blast: bool
+    pub tank_fall_y: [i64; 2]
+    pub tank_fall_vy: [i64; 2]
+    pub tank_falling: [bool; 2]
+    pub move_anim: MoveAnim
     pub hold: u32
     pub aim_accum: u32
-    pub events: Vec<u32>
+    pub events: Vec<u64>
     pub event_head: u32
     pub impact_x: i32
     pub impact_y: i32
@@ -58,31 +125,46 @@ pub struct Game {
     pub shots_fired: u32
 }
 
-/// New game: random hilly map from `seed`, two tanks resting on flattened pads.
+/// New match: random hilly map from `seed`, two tanks on blended pads, wind drawn
+/// for volley 1. RNG order: tank x positions -> terrain noise -> volley-1 wind.
 pub fn Game.new(seed: u64) -> Game {
     let rng = dustfall.rng.Rng.new(seed)
     let px = rng.range_i32(110, 180)
     let ex = rng.range_i32(780, 850)
     let terrain = dustfall.terrain.Terrain.generate(mut rng, px, ex)
-    let player = dustfall.tank.Tank.at(px, terrain, 45, 0)
-    let enemy = dustfall.tank.Tank.at(ex, terrain, 135, 1)
+    let t0 = dustfall.tank.Tank.at(px, terrain, 45, 70, 0)
+    let t1 = dustfall.tank.Tank.at(ex, terrain, 135, 70, 1)
+    let wind = rng.range_i32(dustfall.field.WIND_MIN, dustfall.field.WIND_MAX)
     Game {
         terrain,
-        player,
-        enemy,
-        angle: 45,
-        power: 70,
+        tanks: [t0, t1],
+        turn: 0,
+        volley: 0,
+        wind,
+        scores: [0u32, 0u32],
+        moves_left: [dustfall.field.MOVES_PER_MATCH, dustfall.field.MOVES_PER_MATCH],
         phase: .Aiming,
+        winner: WINNER_NONE,
         shell: dustfall.ballistics.Shell.idle(),
         particles: Vec.with_capacity<dustfall.fx.Particle>(dustfall.field.MAX_PARTICLES),
+        dirt: Vec.with_capacity<dustfall.settle.DirtCell>(256),
+        work: dustfall.settle.Work.new(),
         rng,
         seed,
         map_index: 0,
         tick: 0,
         blast_steps: 0,
+        blast_target: dustfall.field.BLAST_STEPS,
+        settle_stage: 0,
+        dirt_fell: 0,
+        last_blast: false,
+        tank_fall_y: [0i64, 0i64],
+        tank_fall_vy: [0i64, 0i64],
+        tank_falling: [false, false],
+        move_anim: MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 },
         hold: 0,
         aim_accum: 0,
-        events: Vec.with_capacity<u32>(64),
+        events: Vec.with_capacity<u64>(64),
         event_head: 0,
         impact_x: 0,
         impact_y: 0,
@@ -91,17 +173,14 @@ pub fn Game.new(seed: u64) -> Game {
     }
 }
 
-/// Replaces the map with a fresh one whose seed is drawn from the game RNG.
-pub fn Game.new_map(mut g: Game) -> bool {
-    let next_seed = g.rng.next_u64()
-    g.map_index += 1
-    g.rebuild(next_seed)
-    g.emit(EVENT_NEW_MAP)
-    true
-}
-
-/// Host input: held aim/power keys plus one-shot Fire / New map presses.
+/// Host input. In flight or while settling every action is ignored. In Results only
+/// Rematch is accepted. Held aim/power keys plus one-shot Fire/Move presses.
 pub fn Game.input(mut g: Game, action: u32, down: bool) -> bool {
+    if g.phase == .Results {
+        if action == INPUT_REMATCH && down { return g.rematch() }
+        return false
+    }
+    if g.phase != .Aiming { return false }
     if action == INPUT_LEFT { g.set_hold(HOLD_LEFT, down); return true }
     if action == INPUT_RIGHT { g.set_hold(HOLD_RIGHT, down); return true }
     if action == INPUT_POWER_UP { g.set_hold(HOLD_UP, down); return true }
@@ -110,22 +189,54 @@ pub fn Game.input(mut g: Game, action: u32, down: bool) -> bool {
         if down { return g.fire() }
         return true
     }
-    if action == INPUT_NEW_MAP {
-        if down { return g.new_map() }
+    if action == INPUT_MOVE_LEFT {
+        if down { return g.try_move(-1) }
+        return true
+    }
+    if action == INPUT_MOVE_RIGHT {
+        if down { return g.try_move(1) }
         return true
     }
     false
 }
 
-/// Fires the player's shell from the barrel tip if aiming.
+/// Fires the active player's shell from their barrel tip with their own aim/power and
+/// the current volley wind.
 pub fn Game.fire(mut g: Game) -> bool {
-    if g.phase != Phase.Aiming { return false }
-    g.player.aim = g.angle
-    let (mx, my) = dustfall.tank.muzzle_fp(g.player.x, g.player.y, g.angle)
-    g.shell = dustfall.ballistics.Shell.launch(mx, my, g.angle, g.power)
+    if g.phase != .Aiming || g.move_anim.active { return false }
+    let ti = g.turn.to_u64()
+    let t = g.tanks[ti]
+    let (mx, my) = dustfall.tank.muzzle_fp(t.x, t.y, t.aim)
+    g.shell = dustfall.ballistics.Shell.launch(mx, my, t.aim, t.power, g.wind)
     g.phase = .InFlight
+    g.hold = 0
+    g.aim_accum = 0
     g.shots_fired += 1
-    g.emit(EVENT_FIRED)
+    g.last_blast = false
+    g.emit3(EVENT_FIRED, g.turn.to_u32(), t.aim.to_u32(), t.power.to_u32())
+    true
+}
+
+/// Tries to move the active tank one step left (`dir = -1`) or right (`dir = +1`).
+/// Blocked when out of moves, already sliding, too close to the field edge, or when
+/// the ground at the midpoint or target is steeper than MOVE_MAX_CLIMB.
+pub fn Game.try_move(mut g: Game, dir: i32) -> bool {
+    if g.phase != .Aiming || g.move_anim.active { return false }
+    let ti = g.turn.to_u64()
+    if g.moves_left[ti] == 0 { return false }
+    let t = g.tanks[ti]
+    let tx = t.x + dir * dustfall.field.MOVE_PX
+    if tx < dustfall.tank.HALF_WIDTH || tx > W - 1 - dustfall.tank.HALF_WIDTH { return false }
+    let ty = g.terrain.surface_y(tx)
+    if ty >= H { return false }
+    if abs_i32(ty - t.y) > dustfall.field.MOVE_MAX_CLIMB { return false }
+    // Check the midpoint too, so a thin spike between start and target cannot be crossed.
+    let mx = t.x + (dir * dustfall.field.MOVE_PX) / 2
+    let my = g.terrain.surface_y(mx)
+    if my >= H { return false }
+    if abs_i32(my - t.y) > dustfall.field.MOVE_MAX_CLIMB { return false }
+    g.moves_left[ti] -= 1
+    g.move_anim = MoveAnim { active: true, from_x: t.x, from_y: t.y, to_x: tx, to_y: ty, step: 0 }
     true
 }
 
@@ -133,71 +244,221 @@ pub fn Game.fire(mut g: Game) -> bool {
 pub fn Game.step(mut g: Game) {
     g.tick += 1
     match g.phase {
-        .Aiming => {
-            g.aim_accum += 1
-            if g.aim_accum >= dustfall.field.AIM_HOLD_STEPS {
-                g.aim_accum = 0
-                if g.hold & HOLD_LEFT != 0 { g.angle = max_i32(0, g.angle - 1) }
-                if g.hold & HOLD_RIGHT != 0 { g.angle = min_i32(180, g.angle + 1) }
-                if g.hold & HOLD_UP != 0 { g.power = min_i32(100, g.power + 1) }
-                if g.hold & HOLD_DOWN != 0 { g.power = max_i32(0, g.power - 1) }
-                g.player.aim = g.angle
-            }
-        }
-        .InFlight => {
-            let out = g.shell.step(g.terrain)
-            match out {
-                .Impact { x, y } => g.explode(x, y),
-                .Flying => {
-                    if g.shell.age > dustfall.field.MAX_FLIGHT_STEPS {
-                        let x = clamp_i32(g.shell.px(), 0, W - 1)
-                        let y = clamp_i32(g.shell.py(), 0, H - 1)
-                        g.explode(x, y)
-                    }
-                }
-            }
-        }
-        .Blast => {
-            g.blast_steps += 1
-            if g.blast_steps >= dustfall.field.BLAST_STEPS {
-                g.phase = .Aiming
-                g.shell.trail_len = 0
-                g.shell.trail_head = 0
-            }
-        }
+        .Aiming => g.step_aiming(),
+        .InFlight => g.step_flight(),
+        .Settling => g.step_settling(),
+        .Results => {}
     }
     dustfall.fx.step(mut g.particles)
 }
 
-/// Carves the crater, spawns the spark burst and queues the Exploded event.
+priv fn Game.step_aiming(mut g: Game) {
+    let ti = g.turn.to_u64()
+    if g.move_anim.active {
+        g.move_anim.step += 1
+        let a = g.move_anim
+        let total = dustfall.field.MOVE_ANIM_STEPS.to_i32()
+        let s = a.step.to_i32()
+        if s >= total {
+            g.tanks[ti].x = a.to_x
+            g.tanks[ti].y = a.to_y
+            g.move_anim.active = false
+        } else {
+            g.tanks[ti].x = a.from_x + ((a.to_x - a.from_x) * s) / total
+            g.tanks[ti].y = a.from_y + ((a.to_y - a.from_y) * s) / total
+        }
+    }
+    g.aim_accum += 1
+    if g.aim_accum >= dustfall.field.AIM_HOLD_STEPS {
+        g.aim_accum = 0
+        let t = g.tanks[ti]
+        if g.hold & HOLD_LEFT != 0 { t.aim = max_i32(0, t.aim - 1) }
+        if g.hold & HOLD_RIGHT != 0 { t.aim = min_i32(180, t.aim + 1) }
+        if g.hold & HOLD_UP != 0 { t.power = min_i32(100, t.power + 1) }
+        if g.hold & HOLD_DOWN != 0 { t.power = max_i32(0, t.power - 1) }
+        g.tanks[ti] = t
+    }
+}
+
+priv fn Game.step_flight(mut g: Game) {
+    let out = g.shell.step(g.terrain)
+    match out {
+        .Impact { x, y } => g.explode(x, y),
+        .Gone => g.miss(),
+        .Flying => {
+            if g.shell.age > dustfall.field.MAX_FLIGHT_STEPS {
+                g.miss()
+            }
+        }
+    }
+}
+
+/// Carves the crater, spawns sparks, scores both tanks, detaches unsupported dirt
+/// and starts the settle phase.
 pub fn Game.explode(mut g: Game, x: i32, y: i32) {
     let cx = clamp_i32(x, 0, W - 1)
     let cy = clamp_i32(y, 0, H - 1)
     g.impact_x = cx
     g.impact_y = cy
     g.crater_px = g.terrain.carve_circle(cx, cy, dustfall.field.CRATER_RADIUS)
+    g.last_blast = true
     dustfall.fx.burst(mut g.rng, mut g.particles, cx, cy)
     g.shell.active = false
-    g.phase = .Blast
+    g.phase = .Settling
     g.blast_steps = 0
-    g.emit(EVENT_EXPLODED)
+    g.blast_target = dustfall.field.BLAST_STEPS
+    g.settle_stage = 0
+    g.emit3(EVENT_EXPLODED, cx.to_u32(), cy.to_u32(), g.crater_px)
+    // Scoring: each tank in range gives its points to the OTHER player,
+    // so hitting yourself scores for your opponent.
+    let pts_vs_p1 = dustfall.scoring.blast_points(cx, cy, g.tanks[0])
+    let pts_vs_p2 = dustfall.scoring.blast_points(cx, cy, g.tanks[1])
+    if pts_vs_p2 > 0 {
+        g.scores[0] += pts_vs_p2
+        g.emit3(EVENT_TANK_HIT, 1u32, pts_vs_p2, 0u32)
+    }
+    if pts_vs_p1 > 0 {
+        g.scores[1] += pts_vs_p1
+        g.emit3(EVENT_TANK_HIT, 0u32, pts_vs_p1, 1u32)
+    }
+    g.dirt_fell = dustfall.settle.detach_unsupported(
+        mut g.terrain, mut g.work, mut g.dirt, cx, cy, dustfall.field.CRATER_RADIUS,
+    )
+    if g.dirt_fell > 0 {
+        g.emit3(EVENT_DIRT, g.dirt_fell, 0u32, 0u32)
+    }
 }
 
-/// Pops the next queued event code, or 0 when the queue is empty.
-pub fn Game.pop_event(mut g: Game) -> u32 {
-    if g.event_head >= g.events.len().to_u32() { return 0 }
-    let code = g.events[g.event_head.to_u64()]
+/// Shell left the field (or timed out): no crater, no score, just end the turn
+/// after a short settle.
+priv fn Game.miss(mut g: Game) {
+    g.shell.active = false
+    g.last_blast = false
+    g.crater_px = 0
+    g.impact_x = clamp_i32(g.shell.px(), 0, W - 1)
+    g.impact_y = clamp_i32(g.shell.py(), 0, H - 1)
+    g.phase = .Settling
+    g.blast_steps = 0
+    g.blast_target = dustfall.field.MISS_SETTLE_STEPS
+    g.settle_stage = 0
+    g.dirt_fell = 0
+    g.dirt.clear()
+}
+
+priv fn Game.step_settling(mut g: Game) {
+    g.blast_steps += 1
+    if g.settle_stage == 0 {
+        // Stage 0: the blast flash plays while unsupported dirt falls.
+        if g.dirt.len() > 0 {
+            let _ = dustfall.settle.step_dirt(mut g.dirt, mut g.terrain)
+        }
+        if g.dirt.len() == 0 && g.blast_steps >= g.blast_target {
+            g.settle_stage = 1
+            g.start_tank_drop()
+        }
+    } else {
+        // Stage 1: tanks drop onto whatever ground is left. No fall damage.
+        let any_falling = false
+        let i: u64 = 0
+        while i < 2 {
+            if g.tank_falling[i] {
+                g.tank_fall_vy[i] += dustfall.field.TANK_DROP_GRAVITY_STEP
+                g.tank_fall_y[i] += g.tank_fall_vy[i] / 120
+                let py = (g.tank_fall_y[i] >> 16).to_i32()
+                let target = g.terrain.surface_y(g.tanks[i].x)
+                if py >= target {
+                    g.tanks[i].y = target
+                    g.tank_falling[i] = false
+                } else {
+                    g.tanks[i].y = py
+                    any_falling = true
+                }
+            }
+            i += 1
+        }
+        if !any_falling {
+            g.finish_shot()
+        }
+    }
+}
+
+priv fn Game.start_tank_drop(mut g: Game) {
+    let i: u64 = 0
+    while i < 2 {
+        let t = g.tanks[i]
+        let target = g.terrain.surface_y(t.x)
+        if target < t.y {
+            // Dirt landed around the tank: lift it onto the new surface.
+            g.tanks[i].y = target
+            g.tank_falling[i] = false
+        } else if target > t.y {
+            g.tank_falling[i] = true
+            g.tank_fall_y[i] = t.y.to_i64() * FP
+            g.tank_fall_vy[i] = 0
+        } else {
+            g.tank_falling[i] = false
+        }
+        i += 1
+    }
+}
+
+/// Ends the shot: switch to player 2, or finish the volley and either start the next
+/// volley (new seeded wind, player 1 to shoot) or end the match.
+priv fn Game.finish_shot(mut g: Game) {
+    g.shell = dustfall.ballistics.Shell.idle()
+    g.hold = 0
+    g.aim_accum = 0
+    g.blast_steps = 0
+    g.settle_stage = 0
+    g.dirt.clear()
+    if g.turn == 0 {
+        g.turn = 1
+        g.phase = .Aiming
+        g.emit3(EVENT_TURN, 1u32, g.volley, 0u32)
+        return
+    }
+    // Player 2 has shot: the volley is complete.
+    g.volley += 1
+    if g.volley >= dustfall.field.MAX_VOLLEYS {
+        g.phase = .Results
+        let w = dustfall.scoring.outcome(g.scores[0], g.scores[1])
+        g.winner = w
+        g.emit3(EVENT_MATCH_END, w.to_u32(), g.scores[0], g.scores[1])
+        return
+    }
+    g.turn = 0
+    g.phase = .Aiming
+    g.wind = g.rng.range_i32(dustfall.field.WIND_MIN, dustfall.field.WIND_MAX)
+    g.emit3(EVENT_TURN, 0u32, g.volley, 0u32)
+}
+
+/// Starts a fresh match from the results screen with a new map seed drawn from the
+/// game RNG. Scores, volleys, moves, wind and tanks are all reset.
+pub fn Game.rematch(mut g: Game) -> bool {
+    if g.phase != .Results { return false }
+    let next_seed = g.rng.next_u64()
+    g.map_index += 1
+    g.rebuild(next_seed)
+    g.emit3(EVENT_NEW_MAP, 0u32, 0u32, 0u32)
+    g.emit3(EVENT_TURN, 0u32, 0u32, 0u32)
+    true
+}
+
+/// Pops the next packed event, or 0 when the queue is empty.
+pub fn Game.pop_event(mut g: Game) -> u64 {
+    if g.event_head >= g.events.len().to_u32() { return 0u64 }
+    let ev = g.events[g.event_head.to_u64()]
     g.event_head += 1
     if g.event_head >= g.events.len().to_u32() {
         g.events.clear()
         g.event_head = 0
     }
-    code
+    ev
 }
 
-/// Queues an event for the host (audio/VFX react to these).
-pub fn Game.emit(mut g: Game, code: u32) {
-    g.events.push(code)
+/// Queues an event for the host (audio/VFX/HUD react to these).
+pub fn Game.emit3(mut g: Game, code: u32, a: u32, b: u32, c: u32) {
+    g.events.push(pack_event(code, a, b, c))
 }
 
 /// Number of events still queued.
@@ -206,56 +467,116 @@ pub fn Game.pending_events(g: Game) -> u32 {
 }
 
 /// Fixed deterministic test scenarios, shared by the VM tests and the Wasm check.
-///   0: flat ground at y = 450, player at x = 200, angle 45, power 60.
-///   1: flat ground at y = 450 with a 1 px wall at x = 300 (y 50..449),
-///      player at x = 100, angle 0, power 100 (6.67 px per step, so the wall is
-///      narrower than one step and only a swept check can catch it).
+///   0: flat ground y=450; P1 (200, 45 deg, power 60), P2 (800, 135 deg, power 70), wind 0.
+///   1: flat ground y=450 with a 1 px wall at x=300 (y 50..449); P1 (100, 0 deg, power 100).
+///   2: scenario 0 with wind +10.
+///   3: scenario 0 with wind -10.
+///   4: flat ground y=450; P1 (200, 45 deg, power 60), P2 at (634, 450): P1's shot hits P2 directly.
+///   5: flat ground y=450; P1 (200, 90 deg, power 0) drops onto itself (self-hit), P2 at 800.
+///   6: falling dirt: flat ground y=560, a 5 px pillar (x 316..320, y 380..559) carrying a
+///      slab (x 300..340, y 360..379); P1 (100, 0 deg, power 100) blasts the pillar base.
 pub fn Game.load_scenario(mut g: Game, id: u32) -> bool {
     g.particles.clear()
     g.shell = dustfall.ballistics.Shell.idle()
+    g.dirt.clear()
     g.phase = .Aiming
+    g.winner = WINNER_NONE
+    g.turn = 0
+    g.volley = 0
+    g.wind = 0
+    g.scores = [0u32, 0u32]
+    g.moves_left = [dustfall.field.MOVES_PER_MATCH, dustfall.field.MOVES_PER_MATCH]
     g.blast_steps = 0
+    g.blast_target = dustfall.field.BLAST_STEPS
+    g.settle_stage = 0
+    g.dirt_fell = 0
+    g.last_blast = false
+    g.tank_falling = [false, false]
+    g.move_anim = MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 }
     g.hold = 0
     g.aim_accum = 0
+    g.events.clear()
+    g.event_head = 0
     g.impact_x = 0
     g.impact_y = 0
     g.crater_px = 0
     g.shots_fired = 0
-    if id == 0 {
+    if id == 0 || id == 2 || id == 3 {
         g.terrain = dustfall.terrain.Terrain.flat(450)
-        g.player = dustfall.tank.Tank { x: 200, y: 450, aim: 45, color: 0 }
-        g.enemy = dustfall.tank.Tank { x: 800, y: 450, aim: 135, color: 1 }
-        g.angle = 45
-        g.power = 60
+        g.tanks = [
+            dustfall.tank.Tank { x: 200, y: 450, aim: 45, power: 60, color: 0 },
+            dustfall.tank.Tank { x: 800, y: 450, aim: 135, power: 70, color: 1 },
+        ]
+        if id == 2 { g.wind = 10 }
+        if id == 3 { g.wind = -10 }
         return true
     }
     if id == 1 {
         g.terrain = dustfall.terrain.Terrain.flat(450)
         g.terrain.fill_rect(300, 50, 300, 449, true)
-        g.player = dustfall.tank.Tank { x: 100, y: 450, aim: 0, color: 0 }
-        g.enemy = dustfall.tank.Tank { x: 800, y: 450, aim: 135, color: 1 }
-        g.angle = 0
-        g.power = 100
+        g.tanks = [
+            dustfall.tank.Tank { x: 100, y: 450, aim: 0, power: 100, color: 0 },
+            dustfall.tank.Tank { x: 800, y: 450, aim: 135, power: 70, color: 1 },
+        ]
+        return true
+    }
+    if id == 4 {
+        g.terrain = dustfall.terrain.Terrain.flat(450)
+        g.tanks = [
+            dustfall.tank.Tank { x: 200, y: 450, aim: 45, power: 60, color: 0 },
+            dustfall.tank.Tank { x: 634, y: 450, aim: 135, power: 70, color: 1 },
+        ]
+        return true
+    }
+    if id == 5 {
+        g.terrain = dustfall.terrain.Terrain.flat(450)
+        g.tanks = [
+            dustfall.tank.Tank { x: 200, y: 450, aim: 90, power: 0, color: 0 },
+            dustfall.tank.Tank { x: 800, y: 450, aim: 135, power: 70, color: 1 },
+        ]
+        return true
+    }
+    if id == 6 {
+        g.terrain = dustfall.terrain.Terrain.flat(560)
+        g.terrain.fill_rect(316, 380, 320, 559, true)
+        g.terrain.fill_rect(300, 360, 340, 379, true)
+        g.tanks = [
+            dustfall.tank.Tank { x: 100, y: 560, aim: 0, power: 100, color: 0 },
+            dustfall.tank.Tank { x: 800, y: 560, aim: 135, power: 70, color: 1 },
+        ]
         return true
     }
     false
 }
 
-/// Rebuilds terrain/tanks/aim from `seed` (keeps tick, map_index, events and RNG stream).
+/// Rebuilds terrain/tanks/wind/scores from `seed` (keeps tick, map_index, events and RNG stream).
 priv fn Game.rebuild(mut g: Game, seed: u64) {
     g.rng = dustfall.rng.Rng.new(seed)
     g.seed = seed
     let px = g.rng.range_i32(110, 180)
     let ex = g.rng.range_i32(780, 850)
     g.terrain = dustfall.terrain.Terrain.generate(mut g.rng, px, ex)
-    g.player = dustfall.tank.Tank.at(px, g.terrain, 45, 0)
-    g.enemy = dustfall.tank.Tank.at(ex, g.terrain, 135, 1)
-    g.angle = 45
-    g.power = 70
+    let t0 = dustfall.tank.Tank.at(px, g.terrain, 45, 70, 0)
+    let t1 = dustfall.tank.Tank.at(ex, g.terrain, 135, 70, 1)
+    g.tanks = [t0, t1]
+    g.turn = 0
+    g.volley = 0
+    g.wind = g.rng.range_i32(dustfall.field.WIND_MIN, dustfall.field.WIND_MAX)
+    g.scores = [0u32, 0u32]
+    g.moves_left = [dustfall.field.MOVES_PER_MATCH, dustfall.field.MOVES_PER_MATCH]
     g.phase = .Aiming
+    g.winner = WINNER_NONE
     g.shell = dustfall.ballistics.Shell.idle()
     g.particles.clear()
+    g.dirt.clear()
     g.blast_steps = 0
+    g.blast_target = dustfall.field.BLAST_STEPS
+    g.settle_stage = 0
+    g.dirt_fell = 0
+    g.last_blast = false
+    g.tank_falling = [false, false]
+    g.move_anim = MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 }
+    g.hold = 0
     g.aim_accum = 0
     g.impact_x = 0
     g.impact_y = 0
@@ -275,5 +596,6 @@ priv fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
     if v < lo { lo } else if v > hi { hi } else { v }
 }
 
+priv fn abs_i32(v: i32) -> i32 { if v < 0 { -v } else { v } }
 priv fn min_i32(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
 priv fn max_i32(a: i32, b: i32) -> i32 { if a > b { a } else { b } }

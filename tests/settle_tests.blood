@@ -1,0 +1,98 @@
+namespace dustfall.tests.settle
+
+priv fn work() -> dustfall.settle.Work { dustfall.settle.Work.new() }
+
+test "settle: a crater in flat ground leaves everything supported" {
+    let t = dustfall.terrain.Terrain.flat(450)
+    let _ = t.carve_circle(300, 440, 20)
+    let before = t.hash()
+    let w = work()
+    let out: Vec<dustfall.settle.DirtCell> = []
+    let n = dustfall.settle.detach_unsupported(mut t, mut w, mut out, 300, 440, 20)
+    assert n == 0
+    assert out.len() == 0
+    assert t.hash() == before
+}
+
+test "settle: a block whose pillar is cut detaches, falls and stacks on the ground" {
+    // Flat ground at y = 300. Pillar x 400..405 from y 150 to the ground carries a
+    // slab x 396..409, y 140..149 (14 x 10 = 140 cells; pillar 6 x 150 = 900 cells).
+    let t = dustfall.terrain.Terrain.flat(300)
+    t.fill_rect(400, 150, 405, 299, true)
+    t.fill_rect(396, 140, 409, 149, true)
+    // Cut the pillar near its base.
+    let removed = t.carve_circle(402, 290, 14)
+    assert removed > 0
+    let w = work()
+    let cells: Vec<dustfall.settle.DirtCell> = []
+    let n = dustfall.settle.detach_unsupported(mut t, mut w, mut cells, 402, 290, 14)
+    // Slab (140) + remaining pillar (5 x 127 + 126 = 761) = 901 cells.
+    assert n == 901
+    assert cells.len() == 901
+    // Detached from the mask immediately.
+    assert !t.solid(402, 160) && !t.solid(402, 270) && !t.solid(396, 140)
+    assert t.solid(402, 299) == false
+    assert t.solid(100, 350)
+    // Visible falling animation: cells start high and move down each step.
+    let y0 = cells[0].y
+    let landed1 = dustfall.settle.step_dirt(mut cells, mut t)
+    assert landed1 == 0
+    assert cells[0].y > y0
+    for _ in 0..9 {
+        let _ = dustfall.settle.step_dirt(mut cells, mut t)
+    }
+    assert cells.len() == 901
+    // 11 steps of free fall at 700 px/s^2 covers about 2.9 px.
+    assert cells[0].y > y0 + 65536
+    assert cells[0].y < y0 + 4 * 65536
+    // Keep stepping until everything lands.
+    let steps: u32 = 10
+    while cells.len() > 0 && steps < 600 {
+        let _ = dustfall.settle.step_dirt(mut cells, mut t)
+        steps += 1
+    }
+    assert cells.len() == 0
+    assert steps < 600
+    // The chunk now rests on the crater floor / ground, much lower than row 140.
+    // Column 402 has 126 pillar cells + 10 slab cells stacked on the crater floor at row 305.
+    let top = t.surface_y(402)
+    assert top == 169
+    assert t.solid(402, top) && !t.solid(402, top - 1)
+    // Column 396..399 only had slab cells (10 high) and falls to the ground level.
+    let top_side = t.surface_y(397)
+    assert top_side > 280 && top_side < 300
+}
+
+test "settle: a supported overhang stays until its pillar is cut" {
+    let t = dustfall.terrain.Terrain.flat(520)
+    // Pillar x 400..404 from y 300 to the ground, carrying a slab x 380..424, y 285..299.
+    t.fill_rect(400, 300, 404, 519, true)
+    t.fill_rect(380, 285, 424, 299, true)
+    let w = work()
+    let cells: Vec<dustfall.settle.DirtCell> = []
+    // A crater far away changes nothing about the overhang.
+    let _ = t.carve_circle(100, 500, 20)
+    let before = t.hash()
+    let n = dustfall.settle.detach_unsupported(mut t, mut w, mut cells, 100, 500, 20)
+    assert n == 0
+    assert t.hash() == before
+    // Cut the pillar base: everything above the cut is now unsupported.
+    let _ = t.carve_circle(402, 505, 16)
+    let n2 = dustfall.settle.detach_unsupported(mut t, mut w, mut cells, 402, 505, 16)
+    assert n2 > 1000
+    assert cells.len() == n2.to_u64()
+    assert !t.solid(402, 300)
+    assert !t.solid(380, 285)
+    // The ground itself stays supported.
+    assert t.solid(100, 550)
+    // Settle everything; the chunk ends up resting on the crater floor / ground.
+    let steps: u32 = 0
+    while cells.len() > 0 && steps < 600 {
+        let _ = dustfall.settle.step_dirt(mut cells, mut t)
+        steps += 1
+    }
+    assert cells.len() == 0
+    // The slab is no longer at its old height.
+    assert !t.solid(380, 285)
+    assert t.solid(402, 500)
+}

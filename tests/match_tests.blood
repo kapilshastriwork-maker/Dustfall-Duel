@@ -1,0 +1,368 @@
+﻿namespace dustfall.tests.match
+
+priv fn run_until_turn_end(mut g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    while g.phase != dustfall.sim.Phase.Aiming && g.phase != dustfall.sim.Phase.Results && n < 4000 {
+        g.step()
+        n += 1
+    }
+    n
+}
+
+priv fn pop_all(mut g: dustfall.sim.Game) -> Vec<u64> {
+    let out: Vec<u64> = []
+    while true {
+        let e = g.pop_event()
+        if e == 0 { break }
+        out.push(e)
+    }
+    out
+}
+
+priv fn reset_aiming(mut g: dustfall.sim.Game) {
+    g.phase = .Aiming
+    g.turn = 0
+    g.volley = 0
+    g.winner = dustfall.sim.WINNER_NONE
+    g.move_anim = dustfall.sim.MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 }
+    g.moves_left = [4u32, 4u32]
+    g.tank_falling = [false, false]
+    g.particles.clear()
+    g.dirt.clear()
+    g.hold = 0
+    g.aim_accum = 0
+}
+
+test "match: turn order alternates and volleys advance" {
+    let g = dustfall.sim.Game.new(2024)
+    assert g.load_scenario(0)
+    // Player 1 shoots: turn passes to player 2, still volley 0.
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 1 && g.volley == 0
+    // Player 2 shoots: volley 0 is complete, volley becomes 1, player 1 is up again.
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 0 && g.volley == 1
+    assert g.shots_fired == 2
+    // The TURN events report the next player and the volley index.
+    let events = pop_all(mut g)
+    let turns: u32 = 0
+    for e in events {
+        if dustfall.sim.event_code(e) == dustfall.sim.EVENT_TURN {
+            turns += 1
+            if turns == 1 {
+                assert dustfall.sim.event_a(e) == 1 && dustfall.sim.event_b(e) == 0
+            } else {
+                assert dustfall.sim.event_a(e) == 0 && dustfall.sim.event_b(e) == 1
+            }
+        }
+    }
+    assert turns == 2
+}
+
+test "match: each tank keeps its own angle and power across turns" {
+    let g = dustfall.sim.Game.new(2024)
+    assert g.load_scenario(0)
+    assert g.tanks[0].aim == 45 && g.tanks[0].power == 60
+    assert g.tanks[1].aim == 135 && g.tanks[1].power == 70
+    // Player 1 shoots with 45 / 60.
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.turn == 1
+    assert g.tanks[0].aim == 45 && g.tanks[0].power == 60
+    assert g.tanks[1].aim == 135 && g.tanks[1].power == 70
+    // Player 2 changes to 140 / 80, shoots, and keeps those values for the next volley.
+    let _ = g.input(dustfall.sim.INPUT_RIGHT, true)
+    for _ in 0..10 {
+        g.step()
+    }
+    let _ = g.input(dustfall.sim.INPUT_RIGHT, false)
+    let _ = g.input(dustfall.sim.INPUT_POWER_UP, true)
+    for _ in 0..20 {
+        g.step()
+    }
+    let _ = g.input(dustfall.sim.INPUT_POWER_UP, false)
+    assert g.tanks[1].aim == 140 && g.tanks[1].power == 80
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.turn == 0 && g.volley == 1
+    assert g.tanks[1].aim == 140 && g.tanks[1].power == 80
+    assert g.tanks[0].aim == 45 && g.tanks[0].power == 60
+}
+
+test "match: wind changes where a shot lands" {
+    // Scenarios 0, 2 and 3 are identical except for wind (0, +10, -10).
+    let g = dustfall.sim.Game.new(42)
+    assert g.load_scenario(0)
+    assert g.wind == 0
+    let _ = g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 634
+    assert g.load_scenario(2)
+    assert g.wind == 10
+    let _ = g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 642
+    assert g.load_scenario(3)
+    assert g.wind == -10
+    let _ = g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.impact_x == 627
+}
+
+test "match: wind is seeded, shared within a volley, and redrawn each volley" {
+    let a = dustfall.sim.Game.new(2024)
+    let b = dustfall.sim.Game.new(2024)
+    assert a.wind == b.wind
+    assert a.wind >= dustfall.field.WIND_MIN && a.wind <= dustfall.field.WIND_MAX
+    let w0 = a.wind
+    // Volley 0: player 1 shoots with w0; player 2 then shoots with the SAME wind.
+    let _ = a.fire()
+    let _ = run_until_turn_end(mut a)
+    assert a.turn == 1 && a.wind == w0
+    let _ = a.fire()
+    let _ = run_until_turn_end(mut a)
+    assert a.turn == 0 && a.volley == 1
+    let w1 = a.wind
+    // Volley 1: still the same wind for both players.
+    let _ = a.fire()
+    let _ = run_until_turn_end(mut a)
+    assert a.turn == 1 && a.wind == w1
+    let _ = a.fire()
+    let _ = run_until_turn_end(mut a)
+    assert a.turn == 0 && a.volley == 2
+    let w2 = a.wind
+    // Volley 2.
+    let _ = a.fire()
+    let _ = run_until_turn_end(mut a)
+    let _ = a.fire()
+    let _ = run_until_turn_end(mut a)
+    assert a.turn == 0 && a.volley == 3
+    let w3 = a.wind
+    // New winds were drawn across the volleys (not stuck on the first value).
+    let distinct: u32 = 0
+    if w1 != w0 { distinct += 1 }
+    if w2 != w1 && w2 != w0 { distinct += 1 }
+    if w3 != w2 && w3 != w1 && w3 != w0 { distinct += 1 }
+    assert distinct >= 1
+    // Determinism: the same seed and the same inputs give the same wind after volley 1.
+    let _ = b.fire()
+    let _ = run_until_turn_end(mut b)
+    let _ = b.fire()
+    let _ = run_until_turn_end(mut b)
+    assert b.volley == 1 && b.wind == w1
+}
+
+test "match: moving slides 24 px, uses one of four moves, and blocks steep or out-of-field steps" {
+    let g = dustfall.sim.Game.new(7)
+    assert g.load_scenario(0)
+    // Move right: slides from 200 to 224 over MOVE_ANIM_STEPS steps.
+    assert g.try_move(1)
+    assert g.move_anim.active
+    assert g.moves_left[0] == 3
+    assert g.moves_left[1] == 4
+    // A second move and firing are blocked while sliding.
+    assert !g.try_move(1)
+    assert !g.fire()
+    for _ in 0..5 {
+        g.step()
+    }
+    assert g.tanks[0].x == 210 && g.tanks[0].y == 450
+    assert g.moves_left[0] == 3
+    for _ in 0..7 {
+        g.step()
+    }
+    assert !g.move_anim.active
+    assert g.tanks[0].x == 224 && g.tanks[0].y == 450
+    // Move back left: exactly 24 px back.
+    assert g.try_move(-1)
+    for _ in 0..12 {
+        g.step()
+    }
+    assert g.tanks[0].x == 200 && g.moves_left[0] == 2
+    // Two more moves exhaust player 1's budget; the fifth is blocked.
+    assert g.try_move(1)
+    for _ in 0..12 { g.step() }
+    assert g.try_move(1)
+    for _ in 0..12 { g.step() }
+    assert g.tanks[0].x == 248 && g.moves_left[0] == 0
+    assert !g.try_move(-1)
+    assert !g.try_move(1)
+    assert g.tanks[0].x == 248
+    // Player 2 still has all four moves, and has their own budget.
+    assert g.moves_left[1] == 4
+    g.turn = 1
+    assert g.try_move(-1)
+    for _ in 0..12 { g.step() }
+    assert g.tanks[1].x == 776 && g.moves_left[1] == 3 && g.moves_left[0] == 0
+
+    // Too steep up: a 50 px cliff right of the tank.
+    reset_aiming(mut g)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(400, 450, 499, 599, true)
+    g.terrain.fill_rect(500, 400, 599, 599, true)
+    g.tanks[0] = dustfall.tank.Tank { x: 476, y: 450, aim: 45, power: 60, color: 0 }
+    assert !g.try_move(1)
+    assert g.moves_left[0] == 4 && g.tanks[0].x == 476
+    // Too steep down: ground drops 30 px.
+    reset_aiming(mut g)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(400, 450, 499, 599, true)
+    g.terrain.fill_rect(500, 480, 599, 599, true)
+    assert !g.try_move(1)
+    // A thin spike at the midpoint blocks the step even though the target is level.
+    reset_aiming(mut g)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(400, 450, 487, 599, true)
+    g.terrain.fill_rect(488, 420, 492, 449, true)
+    g.terrain.fill_rect(493, 450, 599, 599, true)
+    assert !g.try_move(1)
+    assert g.moves_left[0] == 4
+    // A gentle 10 px rise is allowed.
+    reset_aiming(mut g)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(400, 450, 499, 599, true)
+    g.terrain.fill_rect(500, 440, 599, 599, true)
+    assert g.try_move(1)
+    for _ in 0..12 { g.step() }
+    assert g.tanks[0].x == 500 && g.tanks[0].y == 440
+    // Field edges: a tank cannot move past the side walls (bounds are checked first).
+    reset_aiming(mut g)
+    g.tanks[0] = dustfall.tank.Tank { x: 30, y: 450, aim: 45, power: 60, color: 0 }
+    assert !g.try_move(-1)
+    g.tanks[0] = dustfall.tank.Tank { x: 920, y: 450, aim: 45, power: 60, color: 0 }
+    assert !g.try_move(1)
+    assert g.moves_left[0] == 4
+}
+
+test "match: shell leaving the sides or bottom ends the turn without a crater" {
+    // Side exit: empty field, P1 fires straight left from the middle.
+    let g = dustfall.sim.Game.new(7)
+    assert g.load_scenario(0)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.tanks = [
+        dustfall.tank.Tank { x: 480, y: 300, aim: 180, power: 100, color: 0 },
+        dustfall.tank.Tank { x: 800, y: 300, aim: 135, power: 70, color: 1 },
+    ]
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 1 && g.volley == 0
+    assert g.crater_px == 0 && !g.last_blast
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    let events = pop_all(mut g)
+    for e in events {
+        assert dustfall.sim.event_code(e) != dustfall.sim.EVENT_EXPLODED
+        assert dustfall.sim.event_code(e) != dustfall.sim.EVENT_TANK_HIT
+    }
+    // Bottom exit: empty field, P1 drops a zero-power shell straight down a hole.
+    reset_aiming(mut g)
+    g.tanks = [
+        dustfall.tank.Tank { x: 480, y: 300, aim: 90, power: 0, color: 0 },
+        dustfall.tank.Tank { x: 800, y: 300, aim: 135, power: 70, color: 1 },
+    ]
+    assert g.fire()
+    let steps = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 1
+    assert g.crater_px == 0 && g.scores[0] == 0 && g.scores[1] == 0
+    assert steps > 100 && steps < 400
+}
+
+test "match: a full 10-volley match ends with a winner" {
+    let g = dustfall.sim.Game.new(4242)
+    assert g.load_scenario(0)
+    // Scripted match: player 1 sets power to 0 (drops onto itself every volley),
+    // player 2 keeps 135 deg / power 70 (lands far away, no score for player 1).
+    let _ = g.input(dustfall.sim.INPUT_POWER_DOWN, true)
+    for _ in 0..120 {
+        g.step()
+    }
+    let _ = g.input(dustfall.sim.INPUT_POWER_DOWN, false)
+    assert g.tanks[0].power == 0
+    for shot in 0..20u32 {
+        if shot % 2 == 0 {
+            assert g.turn == 0
+        } else {
+            assert g.turn == 1
+        }
+        assert g.fire()
+        let _ = run_until_turn_end(mut g)
+    }
+    assert g.shots_fired == 20
+    assert g.volley == 10
+    assert g.phase == .Results
+    assert g.winner == dustfall.sim.WINNER_P2
+    assert g.scores[1] > g.scores[0]
+    // Placeholder expectations, captured from the fixed-point reference run.
+    assert g.scores[0] == 0
+    assert g.scores[1] == 680
+    assert g.terrain.hash() == 0xEAABE9F8A7012A63
+    // MatchEnd event carries winner and both scores.
+    let events = pop_all(mut g)
+    let ends: u32 = 0
+    for e in events {
+        if dustfall.sim.event_code(e) == dustfall.sim.EVENT_MATCH_END {
+            ends += 1
+            assert dustfall.sim.event_a(e) == 2
+            assert dustfall.sim.event_b(e) == g.scores[0]
+            assert dustfall.sim.event_c(e) == g.scores[1]
+        }
+    }
+    assert ends == 1
+    // In Results only Rematch is accepted.
+    assert !g.input(dustfall.sim.INPUT_FIRE, true)
+    assert !g.input(dustfall.sim.INPUT_LEFT, true)
+    assert !g.input(dustfall.sim.INPUT_MOVE_RIGHT, true)
+    assert g.phase == .Results && g.shots_fired == 20
+}
+
+test "match: Rematch restarts a finished match on a fresh map" {
+    // Build a finished match state directly (the full match above covers reaching it by play).
+    let g = dustfall.sim.Game.new(123)
+    assert g.load_scenario(0)
+    let _ = g.input(dustfall.sim.INPUT_MOVE_RIGHT, true)
+    for _ in 0..12 { g.step() }
+    g.scores = [500u32, 300u32]
+    g.volley = 10
+    g.winner = dustfall.sim.WINNER_P1
+    g.phase = .Results
+    g.shots_fired = 20
+    g.moves_left = [2u32, 3u32]
+    g.wind = 7
+    // In Results only Rematch is accepted; it resets everything on a fresh map.
+    let old_hash = g.terrain.hash()
+    assert g.input(dustfall.sim.INPUT_REMATCH, true)
+    assert g.phase == .Aiming && g.turn == 0 && g.volley == 0
+    assert g.scores[0] == 0 && g.scores[1] == 0
+    assert g.moves_left[0] == 4 && g.moves_left[1] == 4
+    assert g.winner == dustfall.sim.WINNER_NONE
+    assert g.shots_fired == 0
+    assert g.terrain.hash() != old_hash
+    assert g.tanks[0].aim == 45 && g.tanks[0].power == 70
+    assert g.tanks[1].aim == 135 && g.tanks[1].power == 70
+    assert g.tanks[0].y == g.terrain.surface_y(g.tanks[0].x)
+    assert g.tanks[1].y == g.terrain.surface_y(g.tanks[1].x)
+    assert g.wind >= dustfall.field.WIND_MIN && g.wind <= dustfall.field.WIND_MAX
+    // Rematch is refused outside Results.
+    assert !g.input(dustfall.sim.INPUT_REMATCH, true)
+    // The restarted match is playable: first shot fires and settles.
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming && g.turn == 1
+}
+
+test "match: equal scores at the end of volley 10 end in a draw" {
+    let g = dustfall.sim.Game.new(99)
+    assert g.load_scenario(0)
+    // Final shot of the match: 100 : 100, player 2 shoots and misses off the field.
+    g.volley = 9
+    g.turn = 1
+    g.scores = [100u32, 100u32]
+    g.tanks[1] = dustfall.tank.Tank { x: 800, y: 450, aim: 180, power: 100, color: 1 }
+    assert g.fire()
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Results
+    assert g.volley == 10
+    assert g.scores[0] == 100 && g.scores[1] == 100
+    assert g.winner == dustfall.sim.WINNER_DRAW
+}

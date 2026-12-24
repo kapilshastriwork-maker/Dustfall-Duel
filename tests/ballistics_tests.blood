@@ -2,7 +2,7 @@ namespace dustfall.tests.ballistics
 
 priv fn fp(px: i32) -> i64 { px.to_i64() * 65536 }
 
-/// Steps a shell until it impacts (or 3000 steps pass).
+/// Steps a shell until it impacts, leaves the field, or 3000 steps pass.
 priv fn fly(mut s: dustfall.ballistics.Shell, t: dustfall.terrain.Terrain) -> dustfall.ballistics.Outcome {
     let out: dustfall.ballistics.Outcome = .Flying
     let n: u32 = 0
@@ -17,15 +17,16 @@ priv fn impact_xy(o: dustfall.ballistics.Outcome) -> (i32, i32) {
     match o {
         .Impact { x, y } => (x, y),
         .Flying => (-1, -1),
+        .Gone => (-1, -1),
     }
 }
 
 test "ballistics: known 45 degree shot lands where expected" {
-    // Flat ground at y = 450. Muzzle at (200, 380), angle 45, power 60.
+    // Flat ground at y = 450. Muzzle at (200, 380), angle 45, power 60, no wind.
     // vx = vy = cos(45) * 60 * 8 = 339.4 px/s. Continuous physics lands near
     // x = 644.5; the fixed 120 Hz integer integrator lands at (641, 450).
     let t = dustfall.terrain.Terrain.flat(450)
-    let s = dustfall.ballistics.Shell.launch(fp(200), fp(380), 45, 60)
+    let s = dustfall.ballistics.Shell.launch(fp(200), fp(380), 45, 60, 0)
     let o = fly(mut s, t)
     let (ix, iy) = impact_xy(o)
     assert ix == 641
@@ -37,7 +38,7 @@ test "ballistics: known 45 degree shot lands where expected" {
 
 test "ballistics: vertical shot lands back at its launch column" {
     let t = dustfall.terrain.Terrain.flat(450)
-    let s = dustfall.ballistics.Shell.launch(fp(300), fp(300), 90, 50)
+    let s = dustfall.ballistics.Shell.launch(fp(300), fp(300), 90, 50, 0)
     let (ix, iy) = impact_xy(fly(mut s, t))
     assert ix == 300
     assert iy == 450
@@ -45,7 +46,7 @@ test "ballistics: vertical shot lands back at its launch column" {
 
 test "ballistics: flat shot at angle 0 drops to the ground" {
     let t = dustfall.terrain.Terrain.flat(450)
-    let s = dustfall.ballistics.Shell.launch(fp(200), fp(400), 0, 60)
+    let s = dustfall.ballistics.Shell.launch(fp(200), fp(400), 0, 60, 0)
     let (ix, iy) = impact_xy(fly(mut s, t))
     assert ix == 394
     assert iy == 450
@@ -53,7 +54,7 @@ test "ballistics: flat shot at angle 0 drops to the ground" {
 
 test "ballistics: zero power drops straight down" {
     let t = dustfall.terrain.Terrain.flat(450)
-    let s = dustfall.ballistics.Shell.launch(fp(300), fp(300), 45, 0)
+    let s = dustfall.ballistics.Shell.launch(fp(300), fp(300), 45, 0, 0)
     let (ix, iy) = impact_xy(fly(mut s, t))
     assert ix == 300
     assert iy == 450
@@ -73,6 +74,28 @@ test "ballistics: gravity adds 5 px/s each step" {
     }
     // After 120 steps (1 s) vy is 600 px/s = 39_321_600 in Q16.16.
     assert s.vy == 39321600
+}
+
+test "ballistics: wind pushes the shell sideways" {
+    // Wind is a signed acceleration (+ blows right): 10 px/s^2 adds (10 * 65536) / 120 = 5461
+    // to vx (Q16.16 px/s) every step.
+    let t = dustfall.terrain.Terrain.flat(450)
+    let still = dustfall.ballistics.Shell.launch(fp(200), fp(380), 45, 60, 0)
+    let tail = dustfall.ballistics.Shell.launch(fp(200), fp(380), 45, 60, 10)
+    let head = dustfall.ballistics.Shell.launch(fp(200), fp(380), 45, 60, -10)
+    assert still.wind_step == 0 && tail.wind_step == 5461 && head.wind_step == -5461
+    let vx0 = still.vx
+    let _ = tail.step(t)
+    let _ = head.step(t)
+    assert tail.vx == vx0 + 5461
+    assert head.vx == vx0 - 5461
+    // Full flights: wind +10 lands 9 px right of calm, wind -10 lands 8 px left.
+    let (x_still, y_still) = impact_xy(fly(mut still, t))
+    let (x_tail, y_tail) = impact_xy(fly(mut tail, t))
+    let (x_head, y_head) = impact_xy(fly(mut head, t))
+    assert x_still == 641 && y_still == 450
+    assert x_tail == 650 && y_tail == 450
+    assert x_head == 633 && y_head == 450
 }
 
 test "ballistics: fast shell cannot tunnel through a 1 px wall" {
@@ -103,12 +126,23 @@ test "ballistics: fast shell cannot tunnel through a 1 px floor" {
     assert !t.solid(300, 401)
 }
 
-test "ballistics: leaving the field sideways impacts at the edge" {
+test "ballistics: leaving the field ends the flight without an impact" {
     let t = dustfall.terrain.Terrain.empty()
+    // Leaves through the right side.
     let s = dustfall.ballistics.Shell.launch_with_velocity(fp(900), fp(300), 6000 * 65536, 0)
-    let (ix, iy) = impact_xy(fly(mut s, t))
-    assert ix == 959
-    assert iy >= 300 && iy <= 302
+    let o = fly(mut s, t)
+    assert o is .Gone
+    assert !s.active
+    // Leaves through the bottom.
+    let s2 = dustfall.ballistics.Shell.launch_with_velocity(fp(300), fp(500), 0, 6000 * 65536)
+    assert fly(mut s2, t) is .Gone
+    // Leaves through the left side.
+    let s3 = dustfall.ballistics.Shell.launch_with_velocity(fp(50), fp(300), -6000 * 65536, 0)
+    assert fly(mut s3, t) is .Gone
+    // Above the top is fine: the shell keeps flying and comes back down.
+    let s4 = dustfall.ballistics.Shell.launch_with_velocity(fp(300), fp(10), 0, -6000 * 65536)
+    let o4 = s4.step(t)
+    assert o4 is .Flying && s4.py() < 0
 }
 
 test "ballistics: trail keeps the newest points in order" {

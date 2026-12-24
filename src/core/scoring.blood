@@ -1,0 +1,39 @@
+/// Blast scoring. Pure integer rules: up to 100 points per blast, falling linearly
+/// to zero at 60 px from the tank's hitbox. A tank's points always go to the OTHER
+/// player, so hitting yourself scores for your opponent.
+namespace dustfall.scoring
+
+/// Integer floor square root (n is small here: distances within the 960x600 field).
+priv fn isqrt(n: i32) -> i32 {
+    let d: i32 = 0
+    while (d + 1) * (d + 1) <= n {
+        d += 1
+    }
+    d
+}
+
+/// Distance in whole pixels from a blast center to the tank's hitbox rectangle
+/// (`x - HALF_WIDTH ..= x + HALF_WIDTH`, `y - HEIGHT ..= y`). Zero when inside.
+pub fn hitbox_distance(blast_x: i32, blast_y: i32, t: dustfall.tank.Tank) -> i32 {
+    let x0 = t.x - dustfall.tank.HALF_WIDTH
+    let x1 = t.x + dustfall.tank.HALF_WIDTH
+    let y0 = t.y - dustfall.tank.HEIGHT
+    let y1 = t.y
+    let dx = if blast_x < x0 { x0 - blast_x } else if blast_x > x1 { blast_x - x1 } else { 0 }
+    let dy = if blast_y < y0 { y0 - blast_y } else if blast_y > y1 { blast_y - y1 } else { 0 }
+    isqrt(dx * dx + dy * dy)
+}
+
+/// Points a blast at `(blast_x, blast_y)` scores against tank `t`:
+/// `SCORE_MAX` at distance 0, falling linearly, 0 at `SCORE_RADIUS` and beyond.
+pub fn blast_points(blast_x: i32, blast_y: i32, t: dustfall.tank.Tank) -> u32 {
+    let d = hitbox_distance(blast_x, blast_y, t)
+    if d >= dustfall.field.SCORE_RADIUS { return 0u32 }
+    (dustfall.field.SCORE_MAX * (dustfall.field.SCORE_RADIUS - d).to_u32())
+        / dustfall.field.SCORE_RADIUS.to_u32()
+}
+
+/// Match outcome code: 1 = player 1 wins, 2 = player 2 wins, 3 = draw.
+pub fn outcome(score0: u32, score1: u32) -> u8 {
+    if score0 > score1 { 1u8 } else if score1 > score0 { 2u8 } else { 3u8 }
+}

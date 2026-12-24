@@ -9,13 +9,15 @@ pub struct Tank {
     pub y: i32
     /// Barrel angle in whole degrees, 0 = right, 90 = up, 180 = left.
     pub aim: i32
-    /// Palette slot: 0 = player (teal), 1 = enemy (coral).
+    /// Shot power, 0..100. Each tank keeps its own aim and power across turns.
+    pub power: i32
+    /// Palette slot: 0 = player 1 (teal), 1 = player 2 (coral).
     pub color: u8
 }
 
-/// Half of the track footprint, in pixels.
+/// Half of the track footprint, in pixels (also half the scoring hitbox width).
 pub const HALF_WIDTH: i32 = 26
-/// Height from ground contact to the top of the turret dome.
+/// Height from ground contact to the top of the turret dome (also the hitbox height).
 pub const HEIGHT: i32 = 29
 /// Turret pivot height above ground contact.
 pub const PIVOT_HEIGHT: i32 = 21
@@ -23,8 +25,8 @@ pub const PIVOT_HEIGHT: i32 = 21
 pub const BARREL_LEN: i32 = 25
 
 /// A tank standing on the terrain surface at column `x`.
-pub fn Tank.at(x: i32, terrain: dustfall.terrain.Terrain, aim: i32, color: u8) -> Tank {
-    Tank { x, y: terrain.surface_y(x), aim: dustfall.trig.clamp_deg(aim), color }
+pub fn Tank.at(x: i32, terrain: dustfall.terrain.Terrain, aim: i32, power: i32, color: u8) -> Tank {
+    Tank { x, y: terrain.surface_y(x), aim: dustfall.trig.clamp_deg(aim), power, color }
 }
 
 /// Muzzle tip in Q16.16 pixels for a tank at `(x, y)` aiming along `aim_deg`.

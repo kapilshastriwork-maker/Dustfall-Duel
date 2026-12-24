@@ -1,0 +1,201 @@
+/// Falling dirt after a blast. Dirt that is no longer connected (4-neighbour) to the
+/// bottom row or the side walls detaches from the mask and falls as animated cells
+/// until it lands on solid ground, where it is written back into the mask.
+///
+/// Only solid components that touch the fresh crater can have lost their support, so
+/// the check starts from the crater's neighbourhood and flood-fills each component
+/// (stopping as soon as it touches the bottom row or a side wall).
+namespace dustfall.settle
+
+const W: i32 = 960
+const H: i32 = 600
+const FP: i64 = 65536
+const DT: i64 = 120
+
+@derive(Copy)
+pub struct DirtCell {
+    pub x: i32
+    /// Vertical position in Q16.16 pixels.
+    pub y: i64
+    /// Velocity in Q16.16 pixels per second.
+    pub vy: i64
+}
+
+/// Reusable work buffers for `detach_unsupported` (no per-shot allocation).
+pub struct Work {
+    /// One byte per field cell: 0 unknown, 1 known supported, 3 in the current walk.
+    /// Left all-zero after every call.
+    pub mark: Vec<u8>,
+    pub stack: Vec<u32>,
+    pub comp: Vec<u32>,
+    pub marked: Vec<u32>,
+}
+
+pub fn Work.new() -> Work {
+    Work {
+        mark: std.Vec.zeroed_u8(960 * 600),
+        stack: Vec.with_capacity<u32>(4096),
+        comp: Vec.with_capacity<u32>(4096),
+        marked: Vec.with_capacity<u32>(8192),
+    }
+}
+
+/// After a crater `(cx, cy, r)` was carved, detaches every solid component near the
+/// crater that no longer reaches the bottom row or a side wall. Detached cells are
+/// removed from the mask and appended to `out` (at rest). Returns how many detached.
+pub fn detach_unsupported(
+    mut terrain: dustfall.terrain.Terrain,
+    mut work: Work,
+    mut out: Vec<DirtCell>,
+    cx: i32,
+    cy: i32,
+    r: i32,
+) -> u32 {
+    out.clear()
+    let x0 = clamp_i32(cx - r - 1, 0, W - 1)
+    let x1 = clamp_i32(cx + r + 1, 0, W - 1)
+    let y0 = clamp_i32(cy - r - 1, 0, H - 1)
+    let y1 = clamp_i32(cy + r + 1, 0, H - 1)
+    // solid_from[x]: top row of the solid run that reaches the bottom of column x.
+    // Any solid cell at or below it is supported straight down (no walk needed).
+    let solid_from = [0i32; 960]
+    let xx = x0
+    while xx <= x1 {
+        let y = H - 1
+        while y >= 0 && terrain.mask[(y * W + xx).to_u64()] != 0 {
+            y -= 1
+        }
+        solid_from[xx.to_u64()] = y + 1
+        xx += 1
+    }
+    let count: u32 = 0
+    let y = y0
+    while y <= y1 {
+        let x = x0
+        while x <= x1 {
+            let idx = (y * W + x).to_u64()
+            // Only cells above their column's bottom-connected run can be unsupported.
+            if terrain.mask[idx] != 0 && y < solid_from[x.to_u64()] && work.mark[idx] == 0 {
+                count += process_seed(
+                    mut terrain, mut work, mut out, idx.to_u32(), solid_from, x0, x1,
+                )
+            }
+            x += 1
+        }
+        y += 1
+    }
+    // Clear the "known supported" marks so the work buffer is reusable.
+    for idx in work.marked {
+        work.mark[idx.to_u64()] = 0u8
+    }
+    work.marked.clear()
+    count
+}
+
+/// Walks the solid component containing `seed`. If it reaches the bottom row, a side
+/// wall, a column's bottom-connected run, or a component already known to be supported,
+/// it is marked supported and 0 is returned. Otherwise the whole component is detached
+/// from the mask, appended to `out` as falling cells, and its size is returned.
+priv fn process_seed(
+    mut terrain: dustfall.terrain.Terrain,
+    mut work: Work,
+    mut out: Vec<DirtCell>,
+    seed: u32,
+    solid_from: [i32],
+    x0: i32,
+    x1: i32,
+) -> u32 {
+    work.stack.clear()
+    work.comp.clear()
+    work.stack.push(seed)
+    let supported = false
+    while work.stack.len() > 0 && !supported {
+        let idx = work.stack.pop() ?? 0u32
+        let iu = idx.to_u64()
+        if work.mark[iu] != 0 || terrain.mask[iu] == 0 { continue }
+        let px = (idx % 960u32).to_i32()
+        let py = (idx / 960u32).to_i32()
+        if py == H - 1 || px == 0 || px == W - 1
+            || (px >= x0 && px <= x1 && py >= solid_from[px.to_u64()]) {
+            supported = true
+            continue
+        }
+        work.mark[iu] = 3u8
+        work.comp.push(idx)
+        // Up, left, right first; down last so it is popped first (fast descent).
+        let up = idx - 960u32
+        if terrain.mask[up.to_u64()] != 0 {
+            if work.mark[up.to_u64()] == 1 { supported = true }
+            else if work.mark[up.to_u64()] == 0 { work.stack.push(up) }
+        }
+        let left = idx - 1u32
+        if terrain.mask[left.to_u64()] != 0 {
+            if work.mark[left.to_u64()] == 1 { supported = true }
+            else if work.mark[left.to_u64()] == 0 { work.stack.push(left) }
+        }
+        let right = idx + 1u32
+        if terrain.mask[right.to_u64()] != 0 {
+            if work.mark[right.to_u64()] == 1 { supported = true }
+            else if work.mark[right.to_u64()] == 0 { work.stack.push(right) }
+        }
+        let down = idx + 960u32
+        if terrain.mask[down.to_u64()] != 0 {
+            if work.mark[down.to_u64()] == 1 { supported = true }
+            else if work.mark[down.to_u64()] == 0 { work.stack.push(down) }
+        }
+    }
+    if supported {
+        for idx in work.comp {
+            work.mark[idx.to_u64()] = 1u8
+            work.marked.push(idx)
+        }
+        return 0u32
+    }
+    let detached: u32 = 0
+    for idx in work.comp {
+        let iu = idx.to_u64()
+        work.mark[iu] = 0u8
+        terrain.mask[iu] = 0u8
+        let px = (idx % 960u32).to_i32()
+        let py = (idx / 960u32).to_i32()
+        out.push(DirtCell { x: px, y: py.to_i64() * FP, vy: 0 })
+        detached += 1
+    }
+    detached
+}
+
+/// Advances all falling dirt cells one fixed step. Cells that reach solid ground (or
+/// the bottom) are written back into the terrain mask and removed from `cells`.
+/// Returns the number of cells that landed this step.
+pub fn step_dirt(mut cells: Vec<DirtCell>, mut terrain: dustfall.terrain.Terrain) -> u32 {
+    let landed: u32 = 0
+    let i = 0u64
+    while i < cells.len() {
+        let c = cells[i]
+        c.vy += dustfall.field.DIRT_GRAVITY_STEP
+        c.y += c.vy / DT
+        let py = (c.y >> 16).to_i32()
+        let target = if py >= H { H - 1 } else { py }
+        // If another cell already landed in this spot, lift this one out of it.
+        let spot = target
+        while spot > 0 && terrain.solid(c.x, spot) {
+            spot -= 1
+        }
+        let blocked = spot >= H - 1 || terrain.solid(c.x, spot + 1)
+        if blocked {
+            terrain.set_solid(c.x, spot, true)
+            landed += 1
+            let last = cells.len() - 1
+            cells[i] = cells[last]
+            let _ = cells.pop() ?? DirtCell { x: 0, y: 0, vy: 0 }
+        } else {
+            cells[i] = c
+            i += 1
+        }
+    }
+    landed
+}
+
+priv fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}

@@ -39,3 +39,34 @@ pub const MAX_FLIGHT_STEPS: u32 = 2400
 pub const TRAIL_MAX: u64 = 192
 /// Maximum live spark particles.
 pub const MAX_PARTICLES: u64 = 256
+
+// ---------------------------------------------------------- match rules ----
+// Starting values from the Phase 2 brief, kept as named constants.
+
+/// A match lasts 10 volleys; one volley is one shot from each player (20 shots total).
+pub const MAX_VOLLEYS: u32 = 10
+/// Each player may move this many times per match.
+pub const MOVES_PER_MATCH: u32 = 4
+/// Horizontal distance of one move, in pixels.
+pub const MOVE_PX: i32 = 24
+/// A move is blocked when the ground height changes by more than this many pixels
+/// (at the target or at the midpoint of the step).
+pub const MOVE_MAX_CLIMB: i32 = 14
+/// Steps the tank slide animation takes (12 / 120 = 0.1 s).
+pub const MOVE_ANIM_STEPS: u32 = 12
+
+/// Wind acceleration range in pixels per second squared (signed; + blows right).
+pub const WIND_MIN: i32 = -10
+pub const WIND_MAX: i32 = 10
+
+/// Maximum points for a direct blast on a tank hitbox.
+pub const SCORE_MAX: u32 = 100
+/// Points fall linearly to zero at this distance (pixels) from the tank hitbox.
+pub const SCORE_RADIUS: i32 = 60
+
+/// Short settle wait after a shell leaves the field without exploding (18 / 120 = 0.15 s).
+pub const MISS_SETTLE_STEPS: u32 = 18
+/// Downward acceleration of falling dirt: 700 px/s^2 / 120 Hz = 5.833 px/s per step (Q16.16).
+pub const DIRT_GRAVITY_STEP: i64 = 382293
+/// Downward acceleration of a dropping tank: 900 px/s^2 / 120 Hz = 7.5 px/s per step (Q16.16).
+pub const TANK_DROP_GRAVITY_STEP: i64 = 491520
