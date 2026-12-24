@@ -27,7 +27,7 @@ pub struct TrailPoint {
     pub y: i64
 }
 
-@derive(Copy)
+/// Not `Copy`: the 3 KB trail ring moves between owners (parameters borrow by default).
 pub struct Shell {
     pub active: bool
     /// Position in Q16.16 pixels.
