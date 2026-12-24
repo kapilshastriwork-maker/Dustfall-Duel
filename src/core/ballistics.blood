@@ -1,0 +1,154 @@
+/// Shell ballistics in fixed point (Q16.16 pixels, Q16.16 pixels/second).
+/// Integer-only so the VM and Wasm builds agree bit for bit.
+/// Collision is swept along the segment in sub-pixel steps (at most 1/4 px),
+/// so fast shells cannot skip over thin terrain.
+namespace dustfall.ballistics
+
+const W: i32 = 960
+const H: i32 = 600
+const FP: i64 = 65536
+const DT_DEN: i64 = 120
+/// Gravity added to vy each step: 600 px/s^2 / 120 Hz = 5 px/s = 327680 in Q16.16.
+const GRAVITY_STEP: i64 = 327680
+/// Sweep resolution: 1/4 pixel in Q16.16.
+const SUBSTEP: i64 = 16384
+/// Trail ring capacity.
+pub const TRAIL_CAP: u32 = 192
+
+@derive(Copy, Eq)
+pub enum Outcome {
+    Flying
+    Impact { x: i32, y: i32 }
+}
+
+@derive(Copy, Eq)
+pub struct TrailPoint {
+    pub x: i64
+    pub y: i64
+}
+
+@derive(Copy)
+pub struct Shell {
+    pub active: bool
+    /// Position in Q16.16 pixels.
+    pub x: i64
+    pub y: i64
+    /// Velocity in Q16.16 pixels per second.
+    pub vx: i64
+    pub vy: i64
+    /// Steps spent in flight.
+    pub age: u32
+    /// Ring buffer of past positions (oldest at `trail_at(0)`).
+    pub trail: [TrailPoint; 192]
+    pub trail_len: u32
+    pub trail_head: u32
+}
+
+pub fn Shell.idle() -> Shell {
+    Shell {
+        active: false,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        age: 0,
+        trail: [TrailPoint { x: 0, y: 0 }; 192],
+        trail_len: 0,
+        trail_head: 0,
+    }
+}
+
+/// Launches from `(x_fp, y_fp)` with `vx = cos(angle) * power * k`, `vy = -sin(angle) * power * k`.
+pub fn Shell.launch(x_fp: i64, y_fp: i64, angle_deg: i32, power: i32) -> Shell {
+    let p = clamp_i32(power, 0, 100).to_i64()
+    let vx = dustfall.trig.cos_q16(angle_deg) * p * dustfall.field.POWER_SCALE
+    let vy = -dustfall.trig.sin_q16(angle_deg) * p * dustfall.field.POWER_SCALE
+    Shell.launch_with_velocity(x_fp, y_fp, vx, vy)
+}
+
+/// Explicit-velocity launch (used by tests and, later, special weapons).
+pub fn Shell.launch_with_velocity(x_fp: i64, y_fp: i64, vx: i64, vy: i64) -> Shell {
+    let s = Shell.idle()
+    s.active = true
+    s.x = x_fp
+    s.y = y_fp
+    s.vx = vx
+    s.vy = vy
+    s.push_trail()
+    s
+}
+
+/// Appends the current position to the trail ring.
+pub fn Shell.push_trail(mut s: Shell) {
+    if s.trail_len < TRAIL_CAP {
+        let idx = (s.trail_head + s.trail_len) % TRAIL_CAP
+        s.trail[idx.to_u64()] = TrailPoint { x: s.x, y: s.y }
+        s.trail_len += 1
+    } else {
+        s.trail[s.trail_head.to_u64()] = TrailPoint { x: s.x, y: s.y }
+        s.trail_head = (s.trail_head + 1) % TRAIL_CAP
+    }
+}
+
+/// Trail point where `i == 0` is the oldest kept point.
+pub fn Shell.trail_at(s: Shell, i: u32) -> TrailPoint {
+    let start = (s.trail_head + TRAIL_CAP - s.trail_len) % TRAIL_CAP
+    s.trail[((start + i) % TRAIL_CAP).to_u64()]
+}
+
+/// Advances one fixed step (1/120 s) with gravity and swept terrain collision.
+pub fn Shell.step(mut s: Shell, terrain: dustfall.terrain.Terrain) -> Outcome {
+    if !s.active { return .Flying }
+    s.vy += GRAVITY_STEP
+    // Q16.16 px/s divided by 120 steps/s gives Q16.16 px per step.
+    let dx = s.vx / DT_DEN
+    let dy = s.vy / DT_DEN
+    let x0 = s.x
+    let y0 = s.y
+    let adx = if dx < 0 { -dx } else { dx }
+    let ady = if dy < 0 { -dy } else { dy }
+    let span = if adx > ady { adx } else { ady }
+    let n = (span + SUBSTEP - 1) / SUBSTEP
+    let steps = if n < 1 { 1 } else { n }
+    let i: i64 = 1
+    while i <= steps {
+        let px = x0 + (dx * i) / steps
+        let py = y0 + (dy * i) / steps
+        let tx = (px >> 16).to_i32()
+        let ty = (py >> 16).to_i32()
+        // Leaving the field sideways or through the bottom counts as an impact at the edge.
+        if tx < 0 || tx >= W || ty >= H {
+            let cx = clamp_i32(tx, 0, W - 1)
+            let cy = clamp_i32(ty, 0, H - 1)
+            s.x = px
+            s.y = py
+            s.active = false
+            s.push_trail()
+            return .Impact { x: cx, y: cy }
+        }
+        // Above the field (ty < 0) the shell keeps flying.
+        if ty >= 0 && terrain.solid(tx, ty) {
+            s.x = px
+            s.y = py
+            s.active = false
+            s.push_trail()
+            return .Impact { x: tx, y: ty }
+        }
+        i += 1
+    }
+    s.x = x0 + dx
+    s.y = y0 + dy
+    s.age += 1
+    s.push_trail()
+    .Flying
+}
+
+/// Pixel column of the shell center.
+pub fn Shell.px(s: Shell) -> i32 { (s.x >> 16).to_i32() }
+
+/// Pixel row of the shell center.
+pub fn Shell.py(s: Shell) -> i32 { (s.y >> 16).to_i32() }
+
+priv fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}

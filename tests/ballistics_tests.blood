@@ -1,0 +1,124 @@
+namespace dustfall.tests.ballistics
+
+priv fn fp(px: i32) -> i64 { px.to_i64() * 65536 }
+
+/// Steps a shell until it impacts (or 3000 steps pass).
+priv fn fly(mut s: dustfall.ballistics.Shell, t: dustfall.terrain.Terrain) -> dustfall.ballistics.Outcome {
+    let out: dustfall.ballistics.Outcome = .Flying
+    let n: u32 = 0
+    while s.active && n < 3000 {
+        out = s.step(t)
+        n += 1
+    }
+    out
+}
+
+priv fn impact_xy(o: dustfall.ballistics.Outcome) -> (i32, i32) {
+    match o {
+        .Impact { x, y } => (x, y),
+        .Flying => (-1, -1),
+    }
+}
+
+test "ballistics: known 45 degree shot lands where expected" {
+    // Flat ground at y = 450. Muzzle at (200, 380), angle 45, power 60.
+    // vx = vy = cos(45) * 60 * 8 = 339.4 px/s. Continuous physics lands near
+    // x = 644.5; the fixed 120 Hz integer integrator lands at (641, 450).
+    let t = dustfall.terrain.Terrain.flat(450)
+    let s = dustfall.ballistics.Shell.launch(fp(200), fp(380), 45, 60)
+    let o = fly(mut s, t)
+    let (ix, iy) = impact_xy(o)
+    assert ix == 641
+    assert iy == 450
+    assert s.age == 156
+    // And it agrees with the closed-form trajectory to within a few pixels.
+    assert ix >= 640 && ix <= 648
+}
+
+test "ballistics: vertical shot lands back at its launch column" {
+    let t = dustfall.terrain.Terrain.flat(450)
+    let s = dustfall.ballistics.Shell.launch(fp(300), fp(300), 90, 50)
+    let (ix, iy) = impact_xy(fly(mut s, t))
+    assert ix == 300
+    assert iy == 450
+}
+
+test "ballistics: flat shot at angle 0 drops to the ground" {
+    let t = dustfall.terrain.Terrain.flat(450)
+    let s = dustfall.ballistics.Shell.launch(fp(200), fp(400), 0, 60)
+    let (ix, iy) = impact_xy(fly(mut s, t))
+    assert ix == 394
+    assert iy == 450
+}
+
+test "ballistics: zero power drops straight down" {
+    let t = dustfall.terrain.Terrain.flat(450)
+    let s = dustfall.ballistics.Shell.launch(fp(300), fp(300), 45, 0)
+    let (ix, iy) = impact_xy(fly(mut s, t))
+    assert ix == 300
+    assert iy == 450
+}
+
+test "ballistics: gravity adds 5 px/s each step" {
+    let t = dustfall.terrain.Terrain.flat(590)
+    let s = dustfall.ballistics.Shell.launch_with_velocity(fp(100), fp(100), 0, 0)
+    let y0 = s.y
+    let o = s.step(t)
+    assert o is .Flying
+    assert s.vy == 327680
+    // 327680 Q16 px/s / 120 = 2730 Q16 px = 0.04166 px of fall in the first step.
+    assert s.y - y0 == 2730
+    for _ in 0..119 {
+        let _ = s.step(t)
+    }
+    // After 120 steps (1 s) vy is 600 px/s = 39_321_600 in Q16.16.
+    assert s.vy == 39321600
+}
+
+test "ballistics: fast shell cannot tunnel through a 1 px wall" {
+    let t = dustfall.terrain.Terrain.flat(450)
+    // A one-pixel-thick wall from y = 50 to y = 449 at x = 480.
+    t.fill_rect(480, 50, 480, 449, true)
+    // 6000 px/s = 50 px per step: without sweeping, the shell jumps right over the wall.
+    let s = dustfall.ballistics.Shell.launch_with_velocity(fp(100), fp(300), 6000 * 65536, 0)
+    let (ix, iy) = impact_xy(fly(mut s, t))
+    assert ix == 480
+    assert iy == 301
+    assert !s.active
+    // 20000 px/s = 166 px per step.
+    let s2 = dustfall.ballistics.Shell.launch_with_velocity(fp(100), fp(300), 20000 * 65536, 0)
+    let (ix2, iy2) = impact_xy(fly(mut s2, t))
+    assert ix2 == 480
+    assert iy2 == 300
+}
+
+test "ballistics: fast shell cannot tunnel through a 1 px floor" {
+    let t = dustfall.terrain.Terrain.empty()
+    t.fill_rect(100, 400, 500, 400, true)
+    let s = dustfall.ballistics.Shell.launch_with_velocity(fp(300), fp(100), 0, 8000 * 65536)
+    let (ix, iy) = impact_xy(fly(mut s, t))
+    assert ix == 300
+    assert iy == 400
+    // Nothing below the thin floor is solid, yet the shell stopped on it.
+    assert !t.solid(300, 401)
+}
+
+test "ballistics: leaving the field sideways impacts at the edge" {
+    let t = dustfall.terrain.Terrain.empty()
+    let s = dustfall.ballistics.Shell.launch_with_velocity(fp(900), fp(300), 6000 * 65536, 0)
+    let (ix, iy) = impact_xy(fly(mut s, t))
+    assert ix == 959
+    assert iy >= 300 && iy <= 302
+}
+
+test "ballistics: muzzle sits at the barrel tip" {
+    let (x90, y90) = dustfall.tank.muzzle_fp(140, 400, 90)
+    assert x90 == fp(140)
+    assert y90 == fp(400 - 21 - 25)
+    let (x0, y0) = dustfall.tank.muzzle_fp(140, 400, 0)
+    assert x0 == fp(140 + 25)
+    assert y0 == fp(400 - 21)
+    let (x180, y180) = dustfall.tank.muzzle_fp(140, 400, 180)
+    assert x180 == fp(140 - 25)
+    assert y180 == fp(400 - 21)
+}
