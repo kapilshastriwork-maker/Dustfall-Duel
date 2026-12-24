@@ -76,7 +76,7 @@ server.on('error', err => {
 server.on('listening', () => {
   const url = `http://127.0.0.1:${port}/`;
   console.log(`Dustfall Duel is running at ${url}`);
-  console.log('Controls: Left/Right aim, Up/Down power, Space fire, R new map. Press Ctrl+C to stop.');
+  console.log('Controls: Left/Right aim, Up/Down power, A/D move, Space fire (or use the deck buttons). Press Ctrl+C to stop.');
   if (!noOpen) openBrowser(url);
 });
 server.listen(port, '127.0.0.1');
