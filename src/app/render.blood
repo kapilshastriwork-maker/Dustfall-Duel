@@ -18,6 +18,8 @@ pub fn draw(g: dustfall.sim.Game, mut out: [u8]) -> u32 {
     draw_stars(mut out)
     draw_ridges(mut out, tops)
     draw_terrain(g, tops, mut out)
+    draw_scorch(g, mut out)
+    draw_light(g, mut out)
     draw_dirt(g, mut out)
     draw_tank(mut out, g.tanks[0])
     draw_tank(mut out, g.tanks[1])
@@ -27,6 +29,8 @@ pub fn draw(g: dustfall.sim.Game, mut out: [u8]) -> u32 {
     draw_projectiles(g, mut out)
     draw_effects(g, mut out)
     draw_flashes(g, mut out)
+    draw_vfx_rings(g, mut out)
+    draw_vfx_particles(g, mut out)
     draw_particles(g, mut out)
     draw_above_markers(g, mut out)
     FRAME_BYTES
@@ -494,8 +498,212 @@ priv fn draw_ring(mut out: [u8], cx: i32, cy: i32, radius: i32, r: i32, g: i32, 
     }
 }
 
+// ------------------------------------------------------------ vfx toolkit ----
+
+priv fn vfx_rgb(color: u8) -> (i32, i32, i32) {
+    if color <= 20 { dustfall.palette.rgb(color) }
+    else if color == dustfall.vfx.C_SOIL_LIGHT { (156, 112, 88) }
+    else if color == dustfall.vfx.C_SOIL_DARK { (108, 76, 68) }
+    else if color == dustfall.vfx.C_SMOKE { (96, 90, 116) }
+    else if color == dustfall.vfx.C_DUST { (178, 140, 112) }
+    else if color == dustfall.vfx.C_SCORCH { (24, 14, 22) }
+    else { (220, 220, 230) }
+}
+
+/// Alpha-blend a pixel over the existing frame (used by smoke, scorch, dust).
+priv fn blend_px(mut out: [u8], x: i32, y: i32, r: i32, g: i32, b: i32, a: i32) {
+    if x < 0 || x >= W || y < 0 || y >= H || a <= 0 { return }
+    let i = ((y * W + x) * 4).to_u64()
+    let aa = if a > 255 { 255 } else { a }
+    let ia = 255 - aa
+    out[i] = ((out[i].to_i32() * ia + r * aa) / 255).to_u8()
+    out[i + 1u64] = ((out[i + 1u64].to_i32() * ia + g * aa) / 255).to_u8()
+    out[i + 2u64] = ((out[i + 2u64].to_i32() * ia + b * aa) / 255).to_u8()
+}
+
+priv fn blend_circle(mut out: [u8], cx: i32, cy: i32, radius: i32, r: i32, g: i32, b: i32, alpha: i32) {
+    if alpha <= 0 || radius <= 0 { return }
+    let r2 = radius * radius
+    let dy = -radius
+    while dy <= radius {
+        let dx = -radius
+        while dx <= radius {
+            let d2 = dx * dx + dy * dy
+            if d2 <= r2 {
+                let a = (alpha * (r2 - d2 + 1)) / (r2 + 1)
+                blend_px(mut out, cx + dx, cy + dy, r, g, b, a)
+            }
+            dx += 1
+        }
+        dy += 1
+    }
+}
+
+/// Persistent scorch decals: darken solid ground pixels inside each mark.
+priv fn draw_scorch(g: dustfall.sim.Game, mut out: [u8]) {
+    if g.vfx_flags & dustfall.vfx.FLAG_OFF != 0 { return }
+    let slot = 0u64
+    while slot < dustfall.vfx.MAX_SCORCH {
+        let s = g.vfx.scorch[slot]
+        if s.active {
+            let r = s.radius.to_i32()
+            let r2 = r * r
+            let x0 = clamp_i32(s.x - r, 0, W - 1)
+            let x1 = clamp_i32(s.x + r, 0, W - 1)
+            let y0 = clamp_i32(s.y - r, 0, H - 1)
+            let y1 = clamp_i32(s.y + r, 0, H - 1)
+            let seed = s.seed.to_i32()
+            let y = y0
+            while y <= y1 {
+                let dy = y - s.y
+                let x = x0
+                while x <= x1 {
+                    let dx = x - s.x
+                    let d2 = dx * dx + dy * dy
+                    if d2 <= r2 {
+                        let iu = (y * W + x).to_u64()
+                        if g.terrain.mask[iu] != 0 {
+                            let fall = (r2 - d2) / (r + 1)
+                            let grain = ((x * 7 + y * 13 + seed * 3) % 19) * 2
+                            let a = 24 + fall / 2 + grain
+                            blend_px(mut out, x, y, 24, 14, 22, if a > 120 { 120 } else { a })
+                        }
+                    }
+                    x += 1
+                }
+                y += 1
+            }
+        }
+        slot += 1
+    }
+}
+
+/// Blast light flashes tint nearby solid ground (skipped when flashes are disabled).
+priv fn draw_light(g: dustfall.sim.Game, mut out: [u8]) {
+    if g.vfx_flags & (dustfall.vfx.FLAG_OFF | dustfall.vfx.FLAG_NO_FLASHES) != 0 { return }
+    let slot = 0u64
+    while slot < dustfall.proj.MAX_FLASHES {
+        let f = g.flashes[slot]
+        if f.active {
+            let life = dustfall.proj.FLASH_LIFE.to_i32()
+            let age = f.age.to_i32()
+            let left = life - age
+            if left > 0 {
+                let (cr, cg, cb) = dustfall.palette.rgb(f.color)
+                let rad = f.radius * 2 + 6
+                let r2 = rad * rad
+                let x0 = clamp_i32(f.x - rad, 0, W - 1)
+                let x1 = clamp_i32(f.x + rad, 0, W - 1)
+                let y0 = clamp_i32(f.y - rad, 0, H - 1)
+                let y1 = clamp_i32(f.y + rad, 0, H - 1)
+                let y = y0
+                while y <= y1 {
+                    let dy = y - f.y
+                    let x = x0
+                    while x <= x1 {
+                        let dx = x - f.x
+                        let d2 = dx * dx + dy * dy
+                        if d2 <= r2 {
+                            let iu = (y * W + x).to_u64()
+                            if g.terrain.mask[iu] != 0 {
+                                let fall = (r2 - d2 + 1) / (r2 + 1)
+                                let a = (left * 70 * fall) / life
+                                add_px(mut out, x, y, cr, cg, cb, a)
+                            }
+                        }
+                        x += 1
+                    }
+                    y += 1
+                }
+            }
+        }
+        slot += 1
+    }
+}
+
+/// VFX shockwave/dust/vortex/echo rings.
+priv fn draw_vfx_rings(g: dustfall.sim.Game, mut out: [u8]) {
+    if g.vfx_flags & dustfall.vfx.FLAG_OFF != 0 { return }
+    let reduced = g.vfx_flags & dustfall.vfx.FLAG_REDUCED != 0
+    let slot = 0u64
+    while slot < dustfall.vfx.MAX_RINGS {
+        let r = g.vfx.rings[slot]
+        if r.active {
+            let max_age = r.max_age.to_i32()
+            let age = r.age.to_i32()
+            let left = max_age - age
+            if left > 0 {
+                let (cr, cg, cb) = vfx_rgb(r.color)
+                let radius = (r.radius.to_i32() * age) / max_age
+                let alpha = (210 * left) / max_age
+                if r.kind == dustfall.vfx.RK_DUST {
+                    if !reduced {
+                        blend_circle(mut out, r.x, r.y, radius / 2 + 2, cr, cg, cb, 45 * left / max_age)
+                    }
+                } else if r.kind == dustfall.vfx.RK_ECHO {
+                    draw_ring(mut out, r.x, r.y, radius, cr, cg, cb, alpha)
+                    draw_ring(mut out, r.x, r.y, radius * 3 / 4, 255, 245, 255, alpha / 2)
+                } else if r.kind == dustfall.vfx.RK_VORTEX {
+                    draw_ring(mut out, r.x, r.y, radius, cr, cg, cb, alpha)
+                    draw_ring(mut out, r.x, r.y, radius / 2 + 4, cr, cg, cb, alpha / 2)
+                } else {
+                    draw_ring(mut out, r.x, r.y, radius, cr, cg, cb, alpha)
+                    if radius > 18 && !reduced {
+                        draw_ring(mut out, r.x, r.y, radius * 4 / 5, 255, 240, 220, alpha / 3)
+                    }
+                }
+            }
+        }
+        slot += 1
+    }
+}
+
+/// Pooled VFX particles: additive glows/embers, blended smoke and soil debris.
+priv fn draw_vfx_particles(g: dustfall.sim.Game, mut out: [u8]) {
+    if g.vfx_flags & dustfall.vfx.FLAG_OFF != 0 { return }
+    let reduced = g.vfx_flags & dustfall.vfx.FLAG_REDUCED != 0
+    let ps = g.vfx.particles
+    let i = 0u64
+    while i < ps.len() {
+        if reduced && (i % 2 == 1) {
+            i += 1
+            continue
+        }
+        let p = ps[i]
+        let x = p.x >> 16
+        let y = p.y >> 16
+        let k = (p.life.to_i32() * 255) / p.max_life.to_i32()
+        let (r, gr, b) = vfx_rgb(p.color)
+        if p.kind == dustfall.vfx.PK_GLOW {
+            let sz = p.size.to_i32()
+            add_circle(mut out, x, y, sz + 2, r, gr, b, (k * 90) / 255)
+            add_circle(mut out, x, y, sz / 2 + 1, 255, 248, 236, (k * 130) / 255)
+        } else if p.kind == dustfall.vfx.PK_EMBER {
+            let sz = p.size.to_i32()
+            add_circle(mut out, x, y, sz, r, gr, b, (k * 190) / 255)
+            add_px(mut out, x, y, 255, 246, 224, k)
+        } else if p.kind == dustfall.vfx.PK_SMOKE {
+            let age = p.max_life.to_i32() - p.life.to_i32()
+            let sz = p.size.to_i32() + age / 12
+            blend_circle(mut out, x, y, if sz > 24 { 24 } else { sz }, r, gr, b, (k * 95) / 255)
+        } else {
+            let sz = p.size.to_i32()
+            blend_px(mut out, x, y, r, gr, b, k)
+            blend_px(mut out, x + 1, y, r, gr, b, k)
+            blend_px(mut out, x, y + 1, r, gr, b, k)
+            blend_px(mut out, x + 1, y + 1, r, gr, b, k)
+            if sz >= 4 {
+                blend_px(mut out, x + 2, y, r, gr, b, k / 2)
+                blend_px(mut out, x, y + 2, r, gr, b, k / 2)
+            }
+        }
+        i += 1
+    }
+}
+
 /// Short-lived blast flashes: bright core plus an expanding shockwave ring.
 priv fn draw_flashes(g: dustfall.sim.Game, mut out: [u8]) {
+    if g.vfx_flags & (dustfall.vfx.FLAG_OFF | dustfall.vfx.FLAG_NO_FLASHES) != 0 { return }
     let slot = 0u64
     while slot < dustfall.proj.MAX_FLASHES {
         let f = g.flashes[slot]
@@ -563,7 +771,12 @@ priv fn draw_above_markers(g: dustfall.sim.Game, mut out: [u8]) {
 }
 
 priv fn draw_particles(g: dustfall.sim.Game, mut out: [u8]) {
+    if g.vfx_flags & dustfall.vfx.FLAG_OFF != 0 { return }
+    let reduced = g.vfx_flags & dustfall.vfx.FLAG_REDUCED != 0
+    let pi = 0u64
     for p in g.particles {
+        pi += 1
+        if reduced && (pi % 2 == 0) { continue }
         if p.life > 0 {
             let x = p.x >> 16
             let y = p.y >> 16

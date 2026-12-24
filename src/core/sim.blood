@@ -176,6 +176,15 @@ pub struct Game {
     pub impact_y: i32
     pub crater_px: u32
     pub shots_fired: u32
+    /// Cosmetic VFX state (particles, rings, scorch) — never read by rules.
+    pub vfx: dustfall.vfx.State
+    /// Host/render VFX settings flags (reduced particles / flashes off / VFX off).
+    pub vfx_flags: u32
+    /// Cosmetic tank feedback: recoil steps, muzzle flash steps, hit flash steps, accumulated damage.
+    pub recoil: [u8; 2]
+    pub muzzle_flash: [u8; 2]
+    pub hit_flash: [u8; 2]
+    pub damage: [u16; 2]
 }
 
 /// New match: random hilly map from `seed`, two tanks on blended pads, wind drawn
@@ -263,6 +272,13 @@ pub fn Game.new(seed: u64) -> Game {
         impact_y: 0,
         crater_px: 0,
         shots_fired: 0,
+        vfx: dustfall.vfx.State.new(seed),
+        // The host enables cosmetic VFX via df_set_vfx; headless/VM tests stay cheap.
+        vfx_flags: dustfall.vfx.FLAG_OFF,
+        recoil: [0u8, 0u8],
+        muzzle_flash: [0u8, 0u8],
+        hit_flash: [0u8, 0u8],
+        damage: [0u16, 0u16],
     }
 }
 
@@ -477,6 +493,11 @@ pub fn Game.fire(mut g: Game) -> bool {
     g.aim_accum = 0
     g.shots_fired += 1
     g.emit3(EVENT_FIRED, g.turn.to_u32(), t.aim.to_u32(), (t.power.to_u32() & 0xFF) | (weapon.to_u32() << 8))
+    // Cosmetic tank feedback (recoil, muzzle flash, launch particles); never read by rules.
+    g.recoil[ti] = 8u8
+    g.muzzle_flash[ti] = 6u8
+    let (mx_fp, my_fp) = dustfall.tank.muzzle_fp(t.x, t.y, t.aim)
+    g.vfx.launch(weapon, (mx_fp >> 16).to_i32(), (my_fp >> 16).to_i32(), t.aim, g.vfx_flags)
     g.launch_weapon(weapon, g.turn, t)
     true
 }
@@ -518,6 +539,18 @@ pub fn Game.step(mut g: Game) {
     }
     g.step_flashes()
     dustfall.fx.step(mut g.particles)
+    g.step_tank_fx()
+    g.vfx.step()
+}
+
+priv fn Game.step_tank_fx(mut g: Game) {
+    let i = 0u64
+    while i < 2 {
+        if g.recoil[i] > 0 { g.recoil[i] -= 1 }
+        if g.muzzle_flash[i] > 0 { g.muzzle_flash[i] -= 1 }
+        if g.hit_flash[i] > 0 { g.hit_flash[i] -= 1 }
+        i += 1
+    }
 }
 
 priv fn Game.step_aiming(mut g: Game) {
@@ -596,13 +629,13 @@ priv fn Game.clear_combat(mut g: Game) {
     }
 }
 
-priv fn Game.push_flash(mut g: Game, x: i32, y: i32, radius: i32, color: u8) {
+priv fn Game.push_flash(mut g: Game, x: i32, y: i32, radius: i32, color: u8, weapon: u8) {
     let i = 0u64
     let oldest = 0u64
     let best = 0u16
     while i < dustfall.proj.MAX_FLASHES {
         if !g.flashes[i].active {
-            g.flashes[i] = dustfall.proj.Flash { active: true, x, y, age: 0, radius, color }
+            g.flashes[i] = dustfall.proj.Flash { active: true, x, y, age: 0, radius, color, weapon }
             return
         }
         if g.flashes[i].age > best {
@@ -611,7 +644,7 @@ priv fn Game.push_flash(mut g: Game, x: i32, y: i32, radius: i32, color: u8) {
         }
         i += 1
     }
-    g.flashes[oldest] = dustfall.proj.Flash { active: true, x, y, age: 0, radius, color }
+    g.flashes[oldest] = dustfall.proj.Flash { active: true, x, y, age: 0, radius, color, weapon }
 }
 
 priv fn Game.step_flashes(mut g: Game) {
@@ -1247,7 +1280,7 @@ priv fn Game.spawn_liquid_droplets(mut g: Game, weapon: u8, owner: u8, x: i32, y
     g.impact_y = cy
     g.crater_px = 0
     dustfall.fx.burst(mut g.rng, mut g.particles, cx, cy, st.color, st.sparks.to_u32())
-    g.push_flash(cx, cy, 16, st.color)
+    g.push_flash(cx, cy, 16, st.color, weapon)
     let count = st.p1
     let k: i32 = 0
     while k < count {
@@ -1386,7 +1419,8 @@ priv fn Game.beam_strike(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
     g.last_blast = true
     g.turn_had_blast = true
     dustfall.fx.burst(mut g.rng, mut g.particles, cx, cy, st.color, st.sparks.to_u32())
-    g.push_flash(cx, cy, st.radius.to_i32(), st.color)
+    g.push_flash(cx, cy, st.radius.to_i32(), st.color, weapon)
+    g.vfx.impact(weapon, cx, cy, st.radius.to_i32(), g.vfx_flags)
     g.emit3(EVENT_EXPLODED, cx.to_u32(), cy.to_u32(), weapon.to_u32())
     g.award_beam(weapon, cx, half, top, bottom)
     let r = max_i32(half + 2, st.p4 + 2)
@@ -1512,7 +1546,8 @@ priv fn Game.vortex_pull(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
         k += 1
     }
     dustfall.fx.burst(mut g.rng, mut g.particles, cx, cy, st.color, st.sparks.to_u32())
-    g.push_flash(cx, cy, st.radius.to_i32(), st.color)
+    g.push_flash(cx, cy, st.radius.to_i32(), st.color, weapon)
+    g.vfx.impact(weapon, cx, cy, st.radius.to_i32(), g.vfx_flags)
     g.emit3(EVENT_EXPLODED, cx.to_u32(), cy.to_u32(), weapon.to_u32())
     g.award_blast(weapon, cx, cy)
 }
@@ -1666,7 +1701,8 @@ pub fn Game.terrain_op(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32) {
     g.last_blast = true
     g.turn_had_blast = true
     dustfall.fx.burst(mut g.rng, mut g.particles, cx, cy, st.color, st.sparks.to_u32())
-    g.push_flash(cx, cy, st.radius.to_i32(), st.color)
+    g.push_flash(cx, cy, st.radius.to_i32(), st.color, weapon)
+    g.vfx.impact(weapon, cx, cy, st.radius.to_i32(), g.vfx_flags)
     g.emit3(EVENT_EXPLODED, cx.to_u32(), cy.to_u32(), weapon.to_u32())
     g.award_blast(weapon, cx, cy)
     if op == 0 {
@@ -1723,7 +1759,8 @@ priv fn Game.do_blast_radius(mut g: Game, weapon: u8, owner: u8, x: i32, y: i32,
     g.last_blast = true
     g.turn_had_blast = true
     dustfall.fx.burst(mut g.rng, mut g.particles, cx, cy, st.color, st.sparks.to_u32())
-    g.push_flash(cx, cy, radius, st.color)
+    g.push_flash(cx, cy, radius, st.color, weapon)
+    g.vfx.impact(weapon, cx, cy, radius, g.vfx_flags)
     g.emit3(EVENT_EXPLODED, cx.to_u32(), cy.to_u32(), weapon.to_u32())
     g.award_blast(weapon, cx, cy)
     let n = dustfall.settle.detach_unsupported(mut g.terrain, mut g.work, mut g.dirt, cx, cy, radius)
@@ -1755,6 +1792,13 @@ priv fn Game.award(mut g: Game, recipient: u8, pts: u32, victim: u8, weapon: u8)
     g.scores[recipient.to_u64()] += award
     g.turn_award[recipient.to_u64()] = already + award
     g.emit3(EVENT_TANK_HIT, victim.to_u32(), award, recipient.to_u32())
+    // Cosmetic hit feedback on the victim tank.
+    let vi = victim.to_u64()
+    g.hit_flash[vi] = 12u8
+    let d = g.damage[vi].to_u32() + award
+    g.damage[vi] = if d > 60000 { 60000u16 } else { d.to_u16() }
+    let vt = g.tanks[vi]
+    g.vfx.hit(vt.x, vt.y - dustfall.tank.HEIGHT / 2, dustfall.weapons.stats(weapon).color, g.vfx_flags)
 }
 
 /// Test/debug helper: resolves `weapon`'s impact at (x, y); delayed effects and
@@ -1986,6 +2030,11 @@ pub fn Game.load_scenario(mut g: Game, id: u32) -> bool {
     g.impact_y = 0
     g.crater_px = 0
     g.shots_fired = 0
+    g.vfx.reset(g.seed ^ (id.to_u64() + 1))
+    g.recoil = [0u8, 0u8]
+    g.muzzle_flash = [0u8, 0u8]
+    g.hit_flash = [0u8, 0u8]
+    g.damage = [0u16, 0u16]
     if id == 0 || id == 2 || id == 3 {
         g.terrain = dustfall.terrain.Terrain.flat(450)
         g.tanks = [
@@ -2073,6 +2122,11 @@ pub fn Game.setup_range(
     g.impact_y = 0
     g.crater_px = 0
     g.shots_fired = 0
+    g.vfx.reset(g.seed ^ 0x5EED5EED)
+    g.recoil = [0u8, 0u8]
+    g.muzzle_flash = [0u8, 0u8]
+    g.hit_flash = [0u8, 0u8]
+    g.damage = [0u16, 0u16]
     g.terrain = dustfall.terrain.Terrain.flat(ground_y)
     let ax = clamp_i32(p1x, dustfall.tank.HALF_WIDTH, W - 1 - dustfall.tank.HALF_WIDTH)
     let bx = clamp_i32(p2x, dustfall.tank.HALF_WIDTH, W - 1 - dustfall.tank.HALF_WIDTH)
@@ -2151,6 +2205,11 @@ priv fn Game.rebuild(mut g: Game, seed: u64, mode: Mode, practice_weapon: u8) {
     g.impact_y = 0
     g.crater_px = 0
     g.shots_fired = 0
+    g.vfx.reset(seed ^ 0xC0FFEE1234)
+    g.recoil = [0u8, 0u8]
+    g.muzzle_flash = [0u8, 0u8]
+    g.hit_flash = [0u8, 0u8]
+    g.damage = [0u16, 0u16]
 }
 
 priv fn Game.set_hold(mut g: Game, bit: u32, down: bool) {

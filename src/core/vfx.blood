@@ -1,0 +1,344 @@
+/// Cosmetic visual-effects state: pooled particles, shockwave rings and scorch marks.
+/// Advanced by the fixed 120 Hz step but never read by any rule: it uses its own
+/// cosmetic RNG stream, so changing or disabling VFX can never change terrain,
+/// scores, wind or weapon deals.
+namespace dustfall.vfx
+
+const FP: i64 = 65536
+const DT: i32 = 120
+
+pub const MAX_PARTICLES: u64 = 384
+pub const MAX_RINGS: u64 = 16
+pub const MAX_SCORCH: u64 = 24
+
+// Settings flags (shared with the host via df_set_vfx and read by the renderer).
+pub const FLAG_REDUCED: u32 = 1
+pub const FLAG_NO_FLASHES: u32 = 2
+pub const FLAG_OFF: u32 = 4
+
+// Particle kinds.
+pub const PK_GLOW: u8 = 0
+pub const PK_SMOKE: u8 = 1
+pub const PK_DEBRIS: u8 = 2
+pub const PK_EMBER: u8 = 3
+
+// Ring kinds.
+pub const RK_SHOCK: u8 = 0
+pub const RK_DUST: u8 = 1
+pub const RK_VORTEX: u8 = 2
+pub const RK_ECHO: u8 = 3
+
+// Extra palette ids used only by VFX (0..20 come from dustfall.palette).
+pub const C_SOIL_LIGHT: u8 = 21
+pub const C_SOIL_DARK: u8 = 22
+pub const C_SMOKE: u8 = 23
+pub const C_DUST: u8 = 24
+pub const C_SCORCH: u8 = 25
+
+// Per-step forces in Q16.16 velocity units (px/s per step = accel/120).
+const SMOKE_BUOY: i32 = 43690
+const EMBER_GRAVITY: i32 = 65536
+const DEBRIS_GRAVITY: i32 = 229376
+
+@derive(Copy)
+pub struct Particle {
+    pub x: i32
+    pub y: i32
+    pub vx: i32
+    pub vy: i32
+    pub life: u16
+    pub max_life: u16
+    pub size: u16
+    pub kind: u8
+    pub color: u8
+}
+
+@derive(Copy)
+pub struct Ring {
+    pub active: bool
+    pub x: i32
+    pub y: i32
+    pub age: u16
+    pub max_age: u16
+    pub radius: u16
+    pub weapon: u8
+    pub color: u8
+    pub kind: u8
+}
+
+@derive(Copy)
+pub struct Scorch {
+    pub active: bool
+    pub x: i32
+    pub y: i32
+    pub radius: u16
+    pub color: u8
+    pub seed: u16
+}
+
+pub struct State {
+    pub particles: Vec<Particle>
+    pub rings: [Ring; 16]
+    pub scorch: [Scorch; 24]
+    pub rng: dustfall.rng.Rng
+    pub scorch_cursor: u32
+    pub ring_count: u16
+}
+
+priv fn idle_ring() -> Ring {
+    Ring { active: false, x: 0, y: 0, age: 0, max_age: 0, radius: 0, weapon: 0, color: 0, kind: 0 }
+}
+
+priv fn idle_scorch() -> Scorch {
+    Scorch { active: false, x: 0, y: 0, radius: 0, color: 0, seed: 0 }
+}
+
+pub fn State.new(seed: u64) -> State {
+    State {
+        particles: Vec.with_capacity<Particle>(MAX_PARTICLES),
+        rings: [idle_ring(); 16],
+        scorch: [idle_scorch(); 24],
+        rng: dustfall.rng.Rng.new(seed ^ 0xA5A5F00D5EED1234),
+        scorch_cursor: 0,
+        ring_count: 0,
+    }
+}
+
+/// Clears all cosmetic state and re-seeds the cosmetic RNG (new map / test setup).
+pub fn State.reset(mut s: State, seed: u64) {
+    s.particles.clear()
+    let i = 0u64
+    while i < MAX_RINGS {
+        s.rings[i] = idle_ring()
+        i += 1
+    }
+    i = 0
+    while i < MAX_SCORCH {
+        s.scorch[i] = idle_scorch()
+        i += 1
+    }
+    s.rng = dustfall.rng.Rng.new(seed ^ 0xA5A5F00D5EED1234)
+    s.scorch_cursor = 0
+    s.ring_count = 0
+}
+
+pub fn State.clear(mut s: State) {
+    s.particles.clear()
+    let i = 0u64
+    while i < MAX_RINGS {
+        s.rings[i] = idle_ring()
+        i += 1
+    }
+    i = 0
+    while i < MAX_SCORCH {
+        s.scorch[i] = idle_scorch()
+        i += 1
+    }
+    s.scorch_cursor = 0
+    s.ring_count = 0
+}
+
+/// Advances particles and rings one fixed step. Swap-removes expired particles.
+pub fn State.step(mut s: State) {
+    let i = 0u64
+    while i < s.particles.len() {
+        let p = s.particles[i]
+        if p.life <= 1 {
+            let last = s.particles.len() - 1
+            s.particles[i] = s.particles[last]
+            let _ = s.particles.pop() ?? Particle {
+                x: 0, y: 0, vx: 0, vy: 0, life: 0, max_life: 0, size: 0, kind: 0, color: 0,
+            }
+            continue
+        }
+        p.life -= 1
+        if p.kind == PK_SMOKE {
+            p.vy -= SMOKE_BUOY
+            p.vx -= p.vx >> 5
+            p.vy -= p.vy >> 6
+        } else if p.kind == PK_DEBRIS {
+            p.vy += DEBRIS_GRAVITY
+            p.vx -= p.vx >> 6
+            p.vy -= p.vy >> 6
+        } else if p.kind == PK_EMBER {
+            p.vy += EMBER_GRAVITY
+            p.vx -= p.vx >> 5
+            p.vy -= p.vy >> 5
+        } else {
+            p.vx -= p.vx >> 5
+            p.vy -= p.vy >> 5
+        }
+        p.x += ((p.vx.to_i64() * 546) >> 16).to_i32()
+        p.y += ((p.vy.to_i64() * 546) >> 16).to_i32()
+        s.particles[i] = p
+        i += 1
+    }
+    if s.ring_count > 0 {
+        let r = 0u64
+        let count: u16 = 0
+        while r < MAX_RINGS {
+            if s.rings[r].active {
+                let ring = s.rings[r]
+                ring.age += 1
+                if ring.age >= ring.max_age {
+                    ring.active = false
+                } else {
+                    count += 1
+                }
+                s.rings[r] = ring
+            }
+            r += 1
+        }
+        s.ring_count = count
+    }
+}
+
+priv fn State.add(
+    mut s: State, kind: u8, x_fp: i32, y_fp: i32, vx: i32, vy: i32,
+    life: u16, size: u16, color: u8,
+) {
+    if s.particles.len() >= MAX_PARTICLES { return }
+    s.particles.push(Particle {
+        x: x_fp, y: y_fp, vx, vy, life, max_life: life, size, kind, color,
+    })
+}
+
+/// Adds a ring; overwrites the oldest active ring when the pool is full.
+pub fn State.add_ring(
+    mut s: State, x: i32, y: i32, radius: i32, max_age: u16, weapon: u8, color: u8, kind: u8,
+) {
+    let r = 0u64
+    let oldest = 0u64
+    let best: u16 = 0
+    while r < MAX_RINGS {
+        if !s.rings[r].active {
+            s.rings[r] = Ring {
+                active: true, x, y, age: 0, max_age, radius: radius.to_u16(), weapon, color, kind,
+            }
+            s.ring_count += 1
+            return
+        }
+        let a = s.rings[r].age
+        if a >= best { best = a; oldest = r }
+        r += 1
+    }
+    s.rings[oldest] = Ring {
+        active: true, x, y, age: 0, max_age, radius: radius.to_u16(), weapon, color, kind,
+    }
+}
+
+/// Adds a persistent scorch mark; cycles through the pool when full.
+pub fn State.add_scorch(mut s: State, x: i32, y: i32, radius: i32, color: u8) {
+    let slot = s.scorch_cursor % MAX_SCORCH.to_u32()
+    let seed = s.rng.below(65536).to_u16()
+    s.scorch[slot.to_u64()] = Scorch {
+        active: true, x, y, radius: radius.to_u16(), color, seed,
+    }
+    s.scorch_cursor += 1
+}
+
+priv fn State.spawn_ring_burst(
+    mut s: State, kind: u8, x: i32, y: i32, count: i32, speed_min: i32, speed_max: i32,
+    life_min: i32, life_max: i32, size_min: i32, size_max: i32, color: u8, up_bias: i32,
+) {
+    let i: i32 = 0
+    while i < count {
+        let dir = s.rng.below(360).to_i32()
+        let sp = s.rng.range_i32(speed_min, speed_max)
+        let vx = (dustfall.trig.cos_deg(dir) * sp.to_i64()).to_i32()
+        let vy = (dustfall.trig.sin_deg(dir) * sp.to_i64()).to_i32() - up_bias * FP.to_i32()
+        let life = s.rng.range_i32(life_min, life_max).to_u16()
+        let size = s.rng.range_i32(size_min, size_max).to_u16()
+        let ox = s.rng.range_i32(-4, 4)
+        let oy = s.rng.range_i32(-4, 4)
+        s.add(
+            kind,
+            ((x.to_i64() + ox.to_i64()) * FP).to_i32(),
+            ((y.to_i64() + oy.to_i64()) * FP).to_i32(),
+            vx, vy, life, size, color,
+        )
+        i += 1
+    }
+}
+
+/// Muzzle launch VFX: weapon-coloured glow, embers and smoke along the barrel.
+pub fn State.launch(mut s: State, weapon: u8, x: i32, y: i32, aim: i32, flags: u32) {
+    if flags & FLAG_OFF != 0 { return }
+    let reduced = flags & FLAG_REDUCED != 0
+    let color = dustfall.weapons.stats(weapon).color
+    let cx = dustfall.trig.cos_q16(aim)
+    let sy = dustfall.trig.sin_q16(aim)
+    let n: i32 = if reduced { 1 } else { 2 }
+    let k: i32 = 0
+    let xf = (x.to_i64() * FP).to_i32()
+    let yf = (y.to_i64() * FP).to_i32()
+    while k < n {
+        let sp = s.rng.range_i32(60, 170).to_i64()
+        let jitter = s.rng.range_i32(-18, 18).to_i64()
+        let vx = (cx * sp + sy * jitter).to_i32()
+        let vy = (-sy * sp + cx * jitter).to_i32()
+        let tint: u8 = if k == 0 { color } else { 20u8 }
+        s.add(PK_GLOW, xf, yf, vx, vy, s.rng.range_i32(7, 13).to_u16(), s.rng.range_i32(3, 5).to_u16(), color)
+        s.add(PK_EMBER, xf, yf, vx / 2, vy / 2, s.rng.range_i32(14, 24).to_u16(), 2u16, tint)
+        s.add(PK_SMOKE, xf, yf, vx / 3, vy / 3 - 20 * FP.to_i32(), s.rng.range_i32(26, 42).to_u16(), s.rng.range_i32(3, 5).to_u16(), C_SMOKE)
+        k += 1
+    }
+}
+
+/// Impact VFX toolkit: shockwave ring, scorch mark, glow/embers/smoke/soil debris.
+/// Per-weapon extras are added in `weapon_launch` / `weapon_impact`.
+pub fn State.impact(mut s: State, weapon: u8, x: i32, y: i32, radius: i32, flags: u32) {
+    if flags & FLAG_OFF != 0 { return }
+    let reduced = flags & FLAG_REDUCED != 0
+    let st = dustfall.weapons.stats(weapon)
+    let color = st.color
+    let big = radius >= 34
+    s.add_ring(x, y, radius + 8, if big { 20 } else { 16 }, weapon, color, RK_SHOCK)
+    if big && !reduced {
+        s.add_ring(x, y, radius * 3 / 4 + 4, 12, weapon, color, RK_SHOCK)
+    }
+    if radius >= 10 {
+        let sr = if radius * 2 / 3 < 4 { 4 } else { radius * 2 / 3 }
+        s.add_scorch(x, y, if sr > 60 { 60 } else { sr }, color)
+    }
+    let glow = 2 + radius / 26
+    let embers = 3 + radius / 16
+    let smoke = 2 + radius / 22
+    let debris = 2 + radius / 14
+    if reduced {
+        s.spawn_ring_burst(PK_GLOW, x, y, 1, 20, 80, 7, 12, 3, 5, color, 0)
+        s.spawn_ring_burst(PK_EMBER, x, y, 2, 60, 200, 12, 22, 2, 3, color, 80)
+        s.spawn_ring_burst(PK_SMOKE, x, y, 1, 10, 40, 28, 40, 4, 6, C_SMOKE, 16)
+        s.spawn_ring_burst(PK_DEBRIS, x, y, 2, 80, 220, 18, 32, 2, 3, C_SOIL_LIGHT, 100)
+    } else {
+        s.spawn_ring_burst(PK_GLOW, x, y, glow, 20, 110, 7, 14, 3, 7, color, 0)
+        s.spawn_ring_burst(PK_EMBER, x, y, embers, 80, 300, 14, 26, 2, 3, color, 100)
+        s.spawn_ring_burst(PK_SMOKE, x, y, smoke, 12, 60, 30, 50, 4, 8, C_SMOKE, 20)
+        s.spawn_ring_burst(PK_DEBRIS, x, y, debris, 100, 320, 20, 38, 2, 4, C_SOIL_LIGHT, 140)
+        s.spawn_ring_burst(PK_DEBRIS, x, y, 1, 70, 220, 18, 34, 2, 3, C_SOIL_DARK, 120)
+    }
+    s.weapon_impact(weapon, x, y, radius, reduced)
+}
+
+/// Weapon-specific impact extras (filled per weapon family).
+priv fn State.weapon_impact(mut s: State, weapon: u8, x: i32, y: i32, radius: i32, reduced: bool) {
+    let _ = weapon
+    let _ = x
+    let _ = y
+    let _ = radius
+    let _ = reduced
+}
+
+/// Tank hit VFX: brief glow/ember burst and a little smoke at the tank.
+pub fn State.hit(mut s: State, x: i32, y: i32, color: u8, flags: u32) {
+    if flags & FLAG_OFF != 0 { return }
+    let reduced = flags & FLAG_REDUCED != 0
+    let n: i32 = if reduced { 1 } else { 2 }
+    let k: i32 = 0
+    while k < n {
+        s.spawn_ring_burst(PK_GLOW, x, y, 1, 30, 100, 6, 12, 3, 5, 20u8, 0)
+        s.spawn_ring_burst(PK_SMOKE, x, y, 1, 10, 40, 24, 36, 4, 6, C_SMOKE, 18)
+        k += 1
+    }
+    let _ = color
+}

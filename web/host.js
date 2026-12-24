@@ -457,6 +457,8 @@ async function boot() {
   const seed = (BigInt(r[0] || (Date.now() >>> 0)) << 32n) | BigInt(r[1] || 0x9E3779B9);
   handle = ex.df_new(seed);
   if (!handle) throw new Error('df_new failed');
+  // Cosmetic VFX are off by default in the core; the host enables them per settings.
+  ex.df_set_vfx(handle, 0);
 
   ptr = ex.blood_alloc(BYTES, 16) >>> 0;
   if (!ptr) throw new Error('blood_alloc failed for the pixel buffer');

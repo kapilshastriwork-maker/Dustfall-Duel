@@ -1,0 +1,112 @@
+namespace dustfall.tests.vfx
+
+priv fn run_until_turn_end(mut g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    while g.phase != dustfall.sim.Phase.Aiming && g.phase != dustfall.sim.Phase.Results && n < 12000 {
+        g.step()
+        n += 1
+    }
+    n
+}
+
+priv fn active_rings(g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    let i = 0u64
+    while i < dustfall.vfx.MAX_RINGS {
+        if g.vfx.rings[i].active { n += 1 }
+        i += 1
+    }
+    n
+}
+
+priv fn active_scorch(g: dustfall.sim.Game) -> u32 {
+    let n: u32 = 0
+    let i = 0u64
+    while i < dustfall.vfx.MAX_SCORCH {
+        if g.vfx.scorch[i].active { n += 1 }
+        i += 1
+    }
+    n
+}
+
+test "vfx: launch, impact and hit spawn pooled cosmetic effects" {
+    let g = dustfall.sim.Game.new(1)
+    g.vfx_flags = 0
+    assert g.setup_range(dustfall.weapons.W_BIG_ANVIL, 200, 700, 45, 60, 0, 450)
+    assert g.fire()
+    // Recoil and muzzle flash are set on the firing tank.
+    assert g.recoil[0] == 8 && g.muzzle_flash[0] == 6
+    assert g.vfx.particles.len() > 0
+    // Step into Settling (just after the blast) and inspect the fresh effects.
+    let flight: u32 = 0
+    while g.phase == .InFlight && flight < 600 {
+        g.step()
+        flight += 1
+    }
+    assert g.phase == .Settling
+    assert active_rings(g) > 0 && active_scorch(g) >= 1 && g.vfx.particles.len() > 0
+    assert g.scores[0] > 0 && g.hit_flash[1] > 0 && g.damage[1] > 0
+    let _ = run_until_turn_end(mut g)
+    assert g.phase == .Aiming
+    // Cosmetic timers decay back to zero.
+    for _ in 0..20 { g.step() }
+    assert g.recoil[0] == 0 && g.muzzle_flash[0] == 0 && g.hit_flash[1] == 0
+    // Scorch marks persist until the map/setup is reset.
+    assert active_scorch(g) >= 1
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    assert active_scorch(g) == 0 && g.vfx.particles.len() == 0 && active_rings(g) == 0
+    assert g.damage[0] == 0 && g.damage[1] == 0
+}
+
+test "vfx: effects on/off give identical terrain and scores" {
+    // Same seed, same shot, flags 0 vs 7 (all cosmetic effects off), reusing one Game.
+    let g = dustfall.sim.Game.new(99)
+    g.vfx_flags = 0
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 700, 45, 60, 0, 450)
+    assert g.fire()
+    let guard: u32 = 0
+    while g.phase == .InFlight && guard < 600 {
+        g.step()
+        guard += 1
+    }
+    assert g.vfx.particles.len() > 0 && active_scorch(g) >= 1
+    let na = run_until_turn_end(mut g)
+    let hash_on = g.terrain.hash()
+    let s0_on = g.scores[0]
+    let s1_on = g.scores[1]
+    let ix_on = g.impact_x
+    let iy_on = g.impact_y
+    // Effects off: identical terrain, scores and impact; no cosmetic state spawned.
+    g.vfx_flags = 7
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 700, 45, 60, 0, 450)
+    assert g.fire()
+    let nb = run_until_turn_end(mut g)
+    assert guard + na == nb
+    assert g.terrain.hash() == hash_on
+    assert g.scores[0] == s0_on && g.scores[1] == s1_on
+    assert g.impact_x == ix_on && g.impact_y == iy_on
+    assert g.vfx.particles.len() == 0 && active_rings(g) == 0 && active_scorch(g) == 0
+}
+
+test "vfx: cosmetic state stays bounded and is cleared on a new match" {
+    let g = dustfall.sim.Game.new(5)
+    assert g.setup_range(dustfall.weapons.W_BIG_ANVIL, 200, 800, 45, 60, 0, 450)
+    // Pool caps: rings overwrite oldest, scorch cycles, particles stop at capacity.
+    let k: u32 = 0
+    while k < 40 {
+        g.vfx.add_ring(400, 450, 40, 18, 0, 0, dustfall.vfx.RK_SHOCK)
+        g.vfx.add_scorch(400, 450, 30, 0)
+        k += 1
+    }
+    assert active_rings(g) == 16 && active_scorch(g) == 24
+    g.vfx.clear()
+    assert active_rings(g) == 0 && active_scorch(g) == 0 && g.vfx.particles.len() == 0
+    // One impact spawns bounded particles/rings/scorch; stepping expires particles and rings.
+    g.vfx.impact(dustfall.weapons.W_BIG_ANVIL, 480, 450, 54, 0)
+    assert g.vfx.particles.len() > 0 && active_rings(g) > 0 && active_scorch(g) == 1
+    assert g.vfx.particles.len() <= dustfall.vfx.MAX_PARTICLES
+    for _ in 0..90 { g.step() }
+    assert g.vfx.particles.len() == 0 && active_rings(g) == 0 && active_scorch(g) == 1
+    let h = dustfall.sim.Game.new(5)
+    assert active_scorch(h) == 0 && h.vfx.particles.len() == 0
+}

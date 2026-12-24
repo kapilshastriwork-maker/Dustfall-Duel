@@ -49,6 +49,10 @@ const debugOf = h => {
   return { phase: Number(d & 7n), x: Number((d >> 3n) & 1023n), y: Number((d >> 13n) & 1023n), crater: Number((d >> 23n) & 0xFFFFn), blast: Number((d >> 39n) & 1n), proj: Number((d >> 40n) & 31n), fx: Number((d >> 45n) & 31n), dirt: Number((d >> 50n) & 0xFFFn) };
 };
 const tankOf = (h, i) => { const v = e.df_tank(h, i) >>> 0; return { x: v & 0xFFFF, y: v >>> 16 }; };
+const vfxOf = h => {
+  const v = u64(e.df_vfx_debug(h));
+  return { particles: Number(v & 0xFFFFn), rings: Number((v >> 16n) & 0xFFn), scorch: Number((v >> 24n) & 0xFFn), flags: Number((v >> 32n) & 0xFFn), recoil: Number((v >> 40n) & 15n), muzzle: Number((v >> 44n) & 15n), hit: Number((v >> 48n) & 15n), hit2: Number((v >> 52n) & 15n) };
+};
 const drain = h => {
   const out = [];
   for (;;) {
@@ -93,7 +97,7 @@ const explodedCodes = ev => ev.filter(x => x.code === 2).map(x => x.c);
 
 // 1. Module shape.
 check('wasm module has zero imports', imports.length === 0, imports.map(i => i.module + '.' + i.name).join(', '));
-const required = ['df_new', 'df_free', 'df_input', 'df_step', 'df_pop_event', 'df_hud', 'df_weapons', 'df_tank', 'df_weapon_name', 'df_weapon_desc', 'df_weapon_stats', 'df_set_mode', 'df_render', 'df_terrain_hash', 'df_debug', 'df_debug_solid', 'df_test_scenario', 'df_test_setup', 'df_test_tank', 'df_test_fill', 'df_test_impact', 'blood_alloc', 'blood_free'];
+const required = ['df_new', 'df_free', 'df_input', 'df_step', 'df_pop_event', 'df_hud', 'df_weapons', 'df_tank', 'df_weapon_name', 'df_weapon_desc', 'df_weapon_stats', 'df_set_mode', 'df_set_vfx', 'df_vfx_debug', 'df_render', 'df_terrain_hash', 'df_debug', 'df_debug_solid', 'df_test_scenario', 'df_test_setup', 'df_test_tank', 'df_test_fill', 'df_test_impact', 'blood_alloc', 'blood_free'];
 const missing = required.filter(n => typeof e[n] !== 'function');
 check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? 'missing ' + missing.join(',') : `${required.length} exports, ${bytes.length} bytes`);
 
@@ -577,9 +581,11 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
 }
 
 // 12b. Full 10-volley match using every one of the 20 weapons (fixed seed 777).
+// Run with cosmetic VFX fully on (flags 0) and fully off (flags 7): rules must match exactly.
 {
-  const runMatch = seed => {
+  const runMatch = (seed, flags) => {
     const h = e.df_new(seed);
+    e.df_set_vfx(h, flags);
     const fired = [];
     let steps = 0, ok = true;
     for (let si = 0; si < 20; si++) {
@@ -600,18 +606,53 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
     e.df_free(h);
     return { ok, hud, hash, fired, steps, dbg };
   };
-  const a = runMatch(777n), b = runMatch(777n);
+  const a = runMatch(777n, 0), b = runMatch(777n, 7), c = runMatch(777n, 1);
   const distinct = new Set(a.fired).size;
-  check('full 10-volley match with all 20 weapons ends in Results, deterministic (seed 777)', a.ok && b.ok && a.hud.phase === 3 && a.hud.volley === 10
+  check('full 10-volley match with all 20 weapons ends in Results, deterministic (seed 777)', a.ok && b.ok && c.ok && a.hud.phase === 3 && a.hud.volley === 10
     && a.fired.length === 20 && distinct === 20
     && a.hud.scores[0] === b.hud.scores[0] && a.hud.scores[1] === b.hud.scores[1] && a.hud.winner === b.hud.winner && a.hash === b.hash
     && a.steps < 15000 && a.dbg.proj === 0 && a.dbg.fx === 0,
     `winner ${a.hud.winner}, scores ${a.hud.scores[0]}:${a.hud.scores[1]}, ${distinct}/20 weapons, ${a.steps} steps, hash ${hex(a.hash)}`);
+  check('full match: effects on vs off vs reduced give identical terrain, scores, winner and steps', b.hud.scores[0] === a.hud.scores[0] && b.hud.scores[1] === a.hud.scores[1]
+    && c.hud.scores[0] === a.hud.scores[0] && c.hud.scores[1] === a.hud.scores[1]
+    && b.hash === a.hash && c.hash === a.hash && b.hud.winner === a.hud.winner && c.hud.winner === a.hud.winner
+    && b.steps === a.steps && c.steps === a.steps && JSON.stringify(b.fired) === JSON.stringify(a.fired),
+    `on ${a.hud.scores[0]}:${a.hud.scores[1]} / off ${b.hud.scores[0]}:${b.hud.scores[1]} / reduced ${c.hud.scores[0]}:${c.hud.scores[1]}`);
+}
+
+// 12c. VFX toolkit: pooled particles/rings/scorch, tank feedback, effects on/off parity.
+{
+  const run = flags => {
+    const h = e.df_new(1234n);
+    e.df_set_vfx(h, flags);
+    e.df_test_setup(h, 1, 200, 700, 45, 60, 0); // Big Anvil
+    e.df_input(h, 5, true);
+    const launch = vfxOf(h);
+    let n = 0;
+    while (hudOf(h).phase === 1 && n < 2000) { e.df_step(h, 1); n++; }
+    const blast = vfxOf(h);
+    stepUntilTurnEnd(h);
+    const end = { hud: hudOf(h), hash: u64(e.df_terrain_hash(h)), dbg: debugOf(h), vfx: vfxOf(h) };
+    e.df_free(h);
+    return { launch, blast, end };
+  };
+  const on = run(0), off = run(7), reduced = run(1);
+  check('VFX toolkit: launch sets recoil/muzzle and spawns particles; blast spawns particles, rings, scorch and tank hit feedback', on.launch.recoil === 8 && on.launch.muzzle === 6 && on.launch.particles > 0
+    && on.blast.particles > 0 && on.blast.rings > 0 && on.blast.scorch >= 1 && on.blast.hit2 > 0 && on.end.vfx.scorch >= 1,
+    JSON.stringify({ launch: on.launch, blast: on.blast }));
+  check('VFX off spawns no particles/rings/scorch and reduced spawns fewer particles', off.blast.particles === 0 && off.blast.rings === 0 && off.blast.scorch === 0 && off.end.vfx.scorch === 0
+    && reduced.blast.particles > 0 && reduced.blast.particles <= on.blast.particles && reduced.blast.rings <= on.blast.rings,
+    `on ${on.blast.particles}p/${on.blast.rings}r, reduced ${reduced.blast.particles}p/${reduced.blast.rings}r, off ${off.blast.particles}p`);
+  check('VFX on/off/reduced: identical Big Anvil terrain, scores and impact', on.end.hash === off.end.hash && on.end.hash === reduced.end.hash
+    && JSON.stringify(on.end.hud.scores) === JSON.stringify(off.end.hud.scores) && JSON.stringify(on.end.hud.scores) === JSON.stringify(reduced.end.hud.scores)
+    && on.end.dbg.x === off.end.dbg.x && on.end.dbg.x === reduced.end.dbg.x && on.end.dbg.y === off.end.dbg.y,
+    `on ${on.end.hud.scores}, off ${off.end.hud.scores}, hash ${hex(on.end.hash)}`);
 }
 
 // 13. Renderer: full RGBA frame, sky pixel, blast frame, timing.
 {
   const h = e.df_new(1234n);
+  e.df_set_vfx(h, 0);
   e.df_test_scenario(h, 0);
   const ptr = e.blood_alloc(FRAME_BYTES, 16) >>> 0;
   const ret = e.df_render(h, ptr, FRAME_BYTES);

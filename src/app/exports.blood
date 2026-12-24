@@ -191,6 +191,47 @@ pub fn df_weapon_stats(id: u32) -> u64 {
     v
 }
 
+/// Sets cosmetic VFX settings flags: 1 reduced particles, 2 flashes off, 4 VFX off.
+/// Purely presentational: never affects simulation, scoring or RNG.
+@export("df_set_vfx")
+pub fn df_set_vfx(handle: u64, flags: u32) -> bool {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.game.vfx_flags = flags & 7
+    true
+}
+
+/// Test/debug pack for VFX: particles 0..15, active rings 16..23, active scorch
+/// 24..31, flags 32..39, recoil P1 40..43, muzzle flash P1 44..47, hit flash P1
+/// 48..51, hit flash P2 52..55.
+@export("df_vfx_debug")
+pub fn df_vfx_debug(handle: u64) -> u64 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u64 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    let g = s.game
+    let rings = 0u64
+    let i = 0u64
+    while i < dustfall.vfx.MAX_RINGS {
+        if g.vfx.rings[i].active { rings += 1 }
+        i += 1
+    }
+    let scorch = 0u64
+    i = 0
+    while i < dustfall.vfx.MAX_SCORCH {
+        if g.vfx.scorch[i].active { scorch += 1 }
+        i += 1
+    }
+    let v: u64 = g.vfx.particles.len() & 0xFFFF
+    v |= (rings & 0xFF) << 16
+    v |= (scorch & 0xFF) << 24
+    v |= (g.vfx_flags.to_u64() & 0xFF) << 32
+    v |= (g.recoil[0].to_u64() & 15) << 40
+    v |= (g.muzzle_flash[0].to_u64() & 15) << 44
+    v |= (g.hit_flash[0].to_u64() & 15) << 48
+    v |= (g.hit_flash[1].to_u64() & 15) << 52
+    v
+}
+
 /// Switches mode: 0 = match, 1 = practice range (rebuilds on a fresh map).
 @export("df_set_mode")
 pub fn df_set_mode(handle: u64, mode: u32) -> bool {

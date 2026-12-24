@@ -132,8 +132,9 @@ pub struct Flash {
     pub age: u16,
     pub radius: i32,
     pub color: u8,
+    pub weapon: u8,
 }
 
 pub fn Flash.idle() -> Flash {
-    Flash { active: false, x: 0, y: 0, age: 0, radius: 0, color: 0 }
+    Flash { active: false, x: 0, y: 0, age: 0, radius: 0, color: 0, weapon: 0 }
 }
