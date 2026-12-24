@@ -323,6 +323,37 @@ test "sim: scenario 6 impact point" {
     assert g.impact_y == 556
 }
 
+test "sim: a tank whose ground is blasted away rests on the bottom edge" {
+    let g = dustfall.sim.Game.new(42)
+    assert g.load_scenario(0)
+    // A crater under the tank that removes its whole column down to the bottom.
+    g.terrain = dustfall.terrain.Terrain.flat(560)
+    let _ = g.terrain.carve_circle(200, 560, 45)
+    assert g.terrain.surface_y(200) == 600
+    g.tanks[0] = dustfall.tank.Tank { x: 200, y: 560, aim: 45, power: 60, color: 0 }
+    g.tanks[1] = dustfall.tank.Tank { x: 800, y: 560, aim: 135, power: 70, color: 1 }
+    // Jump straight to the end of the blast settle so the tank drop starts on the next step.
+    g.phase = .Settling
+    g.settle_stage = 0
+    g.blast_steps = 53
+    g.blast_target = 54
+    g.last_blast = true
+    g.dirt.clear()
+    g.step()
+    assert g.settle_stage == 1
+    assert g.tank_falling[0]
+    let steps: u32 = 0
+    while g.phase == .Settling && steps < 600 {
+        g.step()
+        steps += 1
+    }
+    assert g.phase == .Aiming
+    // It comes to rest on the bottom row of the field instead of falling out of the world.
+    assert g.tanks[0].y == 599
+    assert !g.tank_falling[0]
+    assert g.scores[0] == 0 && g.scores[1] == 0
+}
+
 test "sim: known new-game terrain for seed 1234" {
     // Cross-checked against the Wasm build in tools/wasm-check.mjs.
     let g = dustfall.sim.Game.new(1234)

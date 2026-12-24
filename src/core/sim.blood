@@ -365,7 +365,7 @@ priv fn Game.step_settling(mut g: Game) {
                 g.tank_fall_vy[i] += dustfall.field.TANK_DROP_GRAVITY_STEP
                 g.tank_fall_y[i] += g.tank_fall_vy[i] / 120
                 let py = (g.tank_fall_y[i] >> 16).to_i32()
-                let target = g.terrain.surface_y(g.tanks[i].x)
+                let target = min_i32(g.terrain.surface_y(g.tanks[i].x), H - 1)
                 if py >= target {
                     g.tanks[i].y = target
                     g.tank_falling[i] = false
@@ -386,7 +386,8 @@ priv fn Game.start_tank_drop(mut g: Game) {
     let i: u64 = 0
     while i < 2 {
         let t = g.tanks[i]
-        let target = g.terrain.surface_y(t.x)
+        // When the ground under a tank is gone, it comes to rest on the bottom edge of the field.
+        let target = min_i32(g.terrain.surface_y(t.x), H - 1)
         if target < t.y {
             // Dirt landed around the tank: lift it onto the new surface.
             g.tanks[i].y = target

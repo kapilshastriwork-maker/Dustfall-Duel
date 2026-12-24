@@ -8,14 +8,17 @@
   :root {
     color-scheme: dark;
     --indigo: #070616;
-    --panel: rgba(13, 11, 36, 0.86);
-    --line: rgba(255, 255, 255, 0.12);
+    --panel: rgba(13, 11, 36, 0.9);
+    --line: rgba(255, 255, 255, 0.13);
     --amber: #ffcf7a;
     --cyan: #8fe9ff;
+    --teal: #56e6d8;
+    --coral: #ff7f9e;
     --pink: #ff7fb0;
     --muted: #a6a0cc;
+    --text: #efeaff;
     font: 15px/1.45 system-ui, "Segoe UI", sans-serif;
-    color: #efeaff;
+    color: var(--text);
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
@@ -31,32 +34,70 @@
     overflow: hidden;
   }
   #app {
-    width: min(96vw, calc(79svh * 1.6));
+    width: min(96vw, calc(74svh * 1.6));
     min-width: 320px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
   }
-  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+  /* ------------------------------------------------------------ top bar -- */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px 14px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .logo {
-    width: 30px; height: 30px; border-radius: 9px; flex: none;
+    width: 28px; height: 28px; border-radius: 8px; flex: none;
     background: radial-gradient(circle at 35% 30%, #ffe6a8 0 18%, transparent 20%),
                 linear-gradient(140deg, #ff9e58, #d23d7a 55%, #5b2ea6);
-    box-shadow: 0 0 18px rgba(255, 150, 90, 0.45), inset 0 0 0 1px rgba(255,255,255,0.2);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2);
   }
-  h1 { margin: 0; font-size: clamp(16px, 2.1vw, 24px); letter-spacing: 0.16em; font-weight: 700; }
-  .chips { display: flex; gap: 8px; align-items: center; }
+  h1 { margin: 0; font-size: clamp(14px, 1.7vw, 20px); letter-spacing: 0.16em; font-weight: 700; white-space: nowrap; }
+
+  .scoreboard { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; justify-content: center; min-width: 0; }
+  .player-card {
+    display: flex; align-items: baseline; gap: 8px;
+    padding: 5px 11px; border-radius: 10px;
+    background: rgba(255,255,255,0.045); border: 1px solid var(--line);
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .player-card .pname { font: 700 10px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.16em; color: var(--muted); }
+  .player-card .score { font: 700 clamp(17px, 2vw, 24px)/1 ui-monospace, "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; min-width: 2.2ch; text-align: right; }
+  .player-card.p1 .score { color: var(--teal); }
+  .player-card.p2 .score { color: var(--coral); }
+  .player-card.p2 .score { text-align: left; }
+  .player-card.p1.active { border-color: rgba(86, 230, 216, 0.7); background: rgba(86, 230, 216, 0.11); }
+  .player-card.p2.active { border-color: rgba(255, 127, 158, 0.7); background: rgba(255, 127, 158, 0.11); }
+  .player-card.p1.active .pname { color: var(--teal); }
+  .player-card.p2.active .pname { color: var(--coral); }
+  .mid { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 96px; }
+  .volley { font: 700 11px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.14em; color: var(--muted); white-space: nowrap; }
   .chip {
-    font: 600 clamp(10px, 1vw, 12px)/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
-    letter-spacing: 0.12em; padding: 7px 10px; border-radius: 999px;
+    font: 700 10px/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    letter-spacing: 0.12em; padding: 5px 9px; border-radius: 999px;
     background: rgba(255,255,255,0.06); border: 1px solid var(--line); color: var(--muted);
     white-space: nowrap;
   }
-  .chip.phase[data-phase="0"] { color: var(--amber); border-color: rgba(255, 207, 122, 0.45); background: rgba(255, 180, 90, 0.10); }
-  .chip.phase[data-phase="1"] { color: var(--cyan); border-color: rgba(143, 233, 255, 0.45); background: rgba(90, 190, 255, 0.10); }
-  .chip.phase[data-phase="2"] { color: var(--pink); border-color: rgba(255, 127, 176, 0.45); background: rgba(255, 100, 160, 0.10); }
+  .chip.phase[data-phase="0"] { color: var(--amber); border-color: rgba(255, 207, 122, 0.5); background: rgba(255, 180, 90, 0.10); }
+  .chip.phase[data-phase="1"] { color: var(--cyan); border-color: rgba(143, 233, 255, 0.5); background: rgba(90, 190, 255, 0.10); }
+  .chip.phase[data-phase="2"] { color: var(--pink); border-color: rgba(255, 127, 176, 0.5); background: rgba(255, 100, 160, 0.10); }
+  .chip.phase[data-phase="3"] { color: #fff; border-color: rgba(255, 255, 255, 0.5); background: rgba(255, 255, 255, 0.12); }
 
+  .windbox {
+    display: flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 10px;
+    background: rgba(255,255,255,0.045); border: 1px solid var(--line);
+    font: 700 12px/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    white-space: nowrap;
+  }
+  .windbox .label { font-size: 10px; letter-spacing: 0.16em; color: var(--muted); }
+  #wind-arrow { font-size: 16px; line-height: 1; color: var(--muted); width: 1.1em; text-align: center; }
+  #wind-value { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 2.2ch; text-align: right; }
+  .windbox.right #wind-arrow, .windbox.right #wind-value { color: var(--cyan); }
+  .windbox.left #wind-arrow, .windbox.left #wind-value { color: var(--amber); }
+
+  /* -------------------------------------------------------------- stage -- */
   #stage {
     position: relative;
     width: 100%;
@@ -71,66 +112,148 @@
   }
   #view { width: 100%; height: 100%; display: block; }
 
-  /* Control deck: lives below the field, so it never covers any terrain. */
-  #deck {
-    display: flex; align-items: stretch; justify-content: space-between; gap: 10px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 10px 12px;
+  /* Transient turn banner (inside the field, fades away by itself). */
+  #banner {
+    position: absolute; top: 15%; left: 50%; transform: translate(-50%, -8px);
+    padding: 0.75cqw 1.9cqw; border-radius: 99px;
+    background: rgba(9, 8, 26, 0.84); border: 1px solid var(--line);
+    font: 700 1.75cqw/1.1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    letter-spacing: 0.16em; white-space: nowrap; pointer-events: none;
+    opacity: 0; transition: opacity 0.22s ease, transform 0.22s ease;
   }
-  .readout {
-    display: flex; flex-direction: column; gap: 3px;
-    padding: 4px 10px 4px 4px;
-    min-width: 110px;
+  #banner.show { opacity: 1; transform: translate(-50%, 0); }
+  #banner.p1 { color: var(--teal); border-color: rgba(86, 230, 216, 0.55); }
+  #banner.p2 { color: var(--coral); border-color: rgba(255, 127, 158, 0.55); }
+  #banner .sub { display: block; margin-top: 0.3cqw; font-size: 0.95cqw; letter-spacing: 0.22em; color: var(--muted); text-align: center; }
+
+  /* Floating score numbers. */
+  #floaters { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .float-score {
+    position: absolute; transform: translate(-50%, -50%);
+    font: 800 2.6cqw/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    letter-spacing: 0.04em; text-shadow: 0 0 0.9cqw rgba(0, 0, 0, 0.65);
+    animation: floatUp 1.5s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+    white-space: nowrap;
   }
-  .readout .label {
-    font: 700 10px/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
-    letter-spacing: 0.22em; color: var(--muted);
+  .float-score.p1 { color: var(--teal); }
+  .float-score.p2 { color: var(--coral); }
+  .float-score small { display: block; font-size: 0.85cqw; letter-spacing: 0.18em; opacity: 0.85; text-align: center; margin-bottom: 0.25cqw; }
+  @keyframes floatUp {
+    0% { opacity: 0; transform: translate(-50%, -30%) scale(0.7); }
+    18% { opacity: 1; transform: translate(-50%, -70%) scale(1.08); }
+    100% { opacity: 0; transform: translate(-50%, -230%) scale(1); }
   }
-  .readout .value {
-    font: 700 clamp(20px, 2.4vw, 30px)/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
-    font-variant-numeric: tabular-nums;
+
+  /* Results screen. */
+  #results {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    background: rgba(7, 6, 22, 0.74); z-index: 5;
   }
-  .readout .unit { font-size: 0.6em; opacity: 0.75; margin-left: 1px; }
-  .readout.angle .value { color: var(--amber); }
-  .readout.power .value { color: var(--cyan); }
-  .readout.power { min-width: 170px; flex: 1; }
-  .bar {
-    height: 7px; margin-top: 5px; border-radius: 99px;
-    background: rgba(255, 255, 255, 0.10); overflow: hidden;
+  #results[hidden] { display: none; }
+  .results-card {
+    min-width: 44cqw; padding: 2.6cqw 3cqw 2.4cqw; border-radius: 1.4cqw;
+    background: rgba(15, 12, 42, 0.97); border: 1px solid rgba(255, 255, 255, 0.18);
+    text-align: center;
   }
-  #power-bar {
-    height: 100%; width: 70%;
-    background: linear-gradient(90deg, #46c8ff, #8fe9ff 55%, #ffe08a);
-    box-shadow: 0 0 10px rgba(120, 220, 255, 0.6);
+  .results-kicker { font: 700 0.95cqw/1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.28em; color: var(--muted); }
+  #results-title { margin: 0.9cqw 0 1.1cqw; font-size: 3.1cqw; letter-spacing: 0.1em; font-weight: 800; }
+  #results-title.p1 { color: var(--teal); }
+  #results-title.p2 { color: var(--coral); }
+  #results-title.draw { color: var(--amber); }
+  .results-scores {
+    display: flex; align-items: center; justify-content: center; gap: 1.4cqw;
+    font: 700 1.25cqw/1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.08em;
+    margin-bottom: 1.8cqw;
   }
-  .keys {
-    display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: flex-end; gap: 6px 14px;
-    font: 600 12px/1.3 ui-monospace, "Cascadia Mono", Consolas, monospace;
-    color: var(--muted); letter-spacing: 0.04em; padding: 4px 4px;
-  }
-  .keys span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-  kbd {
-    font: inherit; color: #f4f1ff; background: rgba(255, 255, 255, 0.09);
-    border: 1px solid rgba(255, 255, 255, 0.18); border-bottom-width: 2px;
-    border-radius: 5px; padding: 2px 6px; min-width: 20px; text-align: center;
-  }
+  .results-scores .p1 { color: var(--teal); }
+  .results-scores .p2 { color: var(--coral); }
+  .results-scores b { font-size: 2.3cqw; margin-left: 0.4cqw; }
+  .results-scores .p2 b { margin-left: 0; margin-right: 0.4cqw; }
+  .results-scores .vs { color: var(--muted); }
+
   #toast {
-    position: absolute; top: 1.6cqw; left: 50%; transform: translateX(-50%);
-    padding: 0.6cqw 1.1cqw; border-radius: 99px;
-    background: rgba(10, 9, 28, 0.82); border: 1px solid rgba(255, 207, 122, 0.35);
+    position: absolute; top: 1.4cqw; left: 50%; transform: translateX(-50%);
+    padding: 0.55cqw 1.05cqw; border-radius: 99px;
+    background: rgba(10, 9, 28, 0.84); border: 1px solid rgba(255, 207, 122, 0.35);
     color: var(--amber); font: 600 0.95cqw/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
-    letter-spacing: 0.08em; pointer-events: none; transition: opacity 0.4s ease;
+    letter-spacing: 0.08em; pointer-events: none; transition: opacity 0.4s ease; z-index: 4;
   }
   #toast.hidden { opacity: 0; }
   #error {
     position: absolute; inset: 0; display: none; place-items: center; text-align: center;
-    padding: 24px; background: rgba(7, 6, 22, 0.92); color: #ffb3b3; font-size: 14px; white-space: pre-wrap;
+    padding: 24px; background: rgba(7, 6, 22, 0.92); color: #ffb3b3; font-size: 14px; white-space: pre-wrap; z-index: 9;
   }
   #error.show { display: grid; }
-  @media (max-width: 720px) {
-    .keys { display: none; }
+
+  /* --------------------------------------------------------- control deck -- */
+  #deck {
+    display: flex; align-items: stretch; justify-content: space-between; gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 8px 10px;
+  }
+  .group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .group .label {
+    font: 700 10px/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    letter-spacing: 0.18em; color: var(--muted); white-space: nowrap;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .moves-left { color: var(--amber); letter-spacing: 0.1em; }
+  .moves-left.empty { color: var(--pink); }
+  .stepper { display: flex; align-items: center; gap: 6px; height: 100%; }
+  .readout {
+    font: 700 clamp(18px, 2.1vw, 26px)/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-variant-numeric: tabular-nums; min-width: 2.3ch; text-align: center;
+  }
+  .readout .unit { font-size: 0.6em; opacity: 0.75; margin-left: 1px; }
+  .group.aim .readout { color: var(--amber); }
+  .group.power .readout { color: var(--cyan); }
+  .group.power { flex: 1 1 210px; }
+  .power-wrap { flex: 1; min-width: 96px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+  .power-wrap .readout { text-align: center; }
+  .bar { height: 6px; border-radius: 99px; background: rgba(255,255,255,0.10); overflow: hidden; }
+  #power-bar {
+    height: 100%; width: 70%;
+    background: linear-gradient(90deg, #46c8ff, #8fe9ff 55%, #ffe08a);
+  }
+  .btn {
+    font: 700 13px/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    color: var(--text); background: rgba(255, 255, 255, 0.075);
+    border: 1px solid rgba(255, 255, 255, 0.16); border-bottom-width: 2px;
+    border-radius: 9px; padding: 0 11px; min-width: 38px; height: 36px;
+    cursor: pointer; user-select: none; touch-action: none; white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.13); }
+  .btn:active:not(:disabled), .btn.pressed:not(:disabled) { background: rgba(143, 233, 255, 0.22); border-color: rgba(143, 233, 255, 0.6); transform: translateY(1px); }
+  .btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .btn:disabled { opacity: 0.35; cursor: default; }
+  .btn kbd {
+    font: 700 10px/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    background: rgba(0,0,0,0.3); border-radius: 4px; padding: 2px 4px; color: var(--muted);
+  }
+  .btn.fire {
+    height: 100%; min-height: 52px; padding: 0 20px;
+    background: linear-gradient(135deg, #ffb35c, #ff5d8f 60%, #b44be0);
+    border: 1px solid rgba(255, 255, 255, 0.28); border-bottom-width: 3px;
+    color: #16081f; font-size: 15px; letter-spacing: 0.14em;
+  }
+  .btn.fire kbd { background: rgba(0,0,0,0.22); color: #2a1030; }
+  .btn.fire:hover:not(:disabled) { filter: brightness(1.08); background: linear-gradient(135deg, #ffb35c, #ff5d8f 60%, #b44be0); }
+  .btn.fire:active:not(:disabled), .btn.fire.pressed:not(:disabled) { background: linear-gradient(135deg, #ffb35c, #ff5d8f 60%, #b44be0); filter: brightness(0.95); }
+  .group.fire { justify-content: flex-end; }
+
+  @media (max-width: 860px) {
+    #deck { flex-wrap: wrap; }
+    .group.fire { flex: 1 1 100%; }
+    .btn.fire { width: 100%; min-height: 44px; }
+    .brand h1 { font-size: 14px; }
+  }
+  @media (max-width: 560px) {
+    .brand { display: none; }
+    .scoreboard { flex: 1 1 100%; }
+    .topbar { justify-content: center; }
   }
 </style>
 </head>
@@ -141,31 +264,71 @@
       <span class="logo" aria-hidden="true"></span>
       <h1>DUSTFALL DUEL</h1>
     </div>
-    <div class="chips">
-      <span id="phase" class="chip phase" data-phase="0">AIMING</span>
-      <span id="fps" class="chip">— FPS</span>
+    <div class="scoreboard" aria-label="Scoreboard">
+      <div id="card-p1" class="player-card p1"><span class="pname">PLAYER 1</span><span id="score0" class="score">0</span></div>
+      <div class="mid">
+        <span id="volley" class="volley">VOLLEY 1 / 10</span>
+        <span id="phase" class="chip phase" data-phase="0">AIMING</span>
+      </div>
+      <div id="card-p2" class="player-card p2"><span id="score1" class="score">0</span><span class="pname">PLAYER 2</span></div>
     </div>
+    <div id="windbox" class="windbox" aria-label="Wind">
+      <span class="label">WIND</span>
+      <span id="wind-arrow">·</span>
+      <span id="wind-value">0</span>
+    </div>
+    <span id="fps" class="chip">— FPS</span>
   </header>
+
   <div id="stage">
     <canvas id="view" width="960" height="600" aria-label="Dustfall Duel battlefield"></canvas>
+    <div id="banner" aria-live="polite"></div>
+    <div id="floaters" aria-hidden="true"></div>
+    <div id="results" hidden>
+      <div class="results-card">
+        <span class="results-kicker">MATCH COMPLETE</span>
+        <h2 id="results-title">PLAYER 1 WINS</h2>
+        <div class="results-scores">
+          <span class="p1">PLAYER 1 <b id="res-score0">0</b></span>
+          <span class="vs">—</span>
+          <span class="p2"><b id="res-score1">0</b> PLAYER 2</span>
+        </div>
+        <button id="rematch" class="btn fire" type="button">REMATCH</button>
+      </div>
+    </div>
     <div id="toast">Click or press a key to enable sound</div>
     <div id="error" role="alert"></div>
   </div>
+
   <section id="deck" aria-label="Control deck">
-    <div class="readout angle">
+    <div class="group aim">
       <span class="label">ANGLE</span>
-      <span class="value"><span id="angle">45</span><span class="unit">°</span></span>
+      <div class="stepper">
+        <button id="aim-left" class="btn hold" type="button" data-action="1" aria-label="Aim left">◀</button>
+        <span class="readout"><span id="angle">45</span><span class="unit">°</span></span>
+        <button id="aim-right" class="btn hold" type="button" data-action="2" aria-label="Aim right">▶</button>
+      </div>
     </div>
-    <div class="readout power">
+    <div class="group power">
       <span class="label">POWER</span>
-      <span class="value"><span id="power">70</span></span>
-      <div class="bar"><div id="power-bar"></div></div>
+      <div class="stepper">
+        <button id="power-down" class="btn hold" type="button" data-action="4" aria-label="Power down">−</button>
+        <div class="power-wrap">
+          <span class="readout" id="power">70</span>
+          <div class="bar"><div id="power-bar"></div></div>
+        </div>
+        <button id="power-up" class="btn hold" type="button" data-action="3" aria-label="Power up">+</button>
+      </div>
     </div>
-    <div class="keys" aria-hidden="true">
-      <span><kbd>←</kbd><kbd>→</kbd> aim</span>
-      <span><kbd>↑</kbd><kbd>↓</kbd> power</span>
-      <span><kbd>Space</kbd> fire</span>
-      <span><kbd>R</kbd> new map</span>
+    <div class="group move">
+      <span class="label">MOVE <span id="moves-left" class="moves-left">4 LEFT</span></span>
+      <div class="stepper">
+        <button id="move-left" class="btn" type="button" data-action="6" aria-label="Move left"><kbd>A</kbd> ◀</button>
+        <button id="move-right" class="btn" type="button" data-action="7" aria-label="Move right">▶ <kbd>D</kbd></button>
+      </div>
+    </div>
+    <div class="group fire">
+      <button id="fire" class="btn fire" type="button" data-action="5" aria-label="Fire">FIRE <kbd>Space</kbd></button>
     </div>
   </section>
 </main>

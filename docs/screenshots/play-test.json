@@ -1,54 +1,101 @@
 {
   "headless": true,
-  "startedAt": "2026-12-24T12:39:22.473Z",
-  "start": {
-    "angle": 45,
-    "power": 70,
-    "phase": 0
+  "startedAt": "2026-12-24T13:03:59.307Z",
+  "shotStart": "36c7c51d1a0189bc",
+  "initial": {
+    "hud": {
+      "angle": 45,
+      "power": 70,
+      "phase": 0,
+      "turn": 0,
+      "volley": 0,
+      "wind": -9,
+      "moves": [
+        4,
+        4
+      ],
+      "scores": [
+        0,
+        0
+      ],
+      "winner": 0,
+      "moving": false
+    },
+    "dom": {
+      "angle": "45",
+      "power": "70",
+      "phase": "AIMING",
+      "fps": "— FPS",
+      "volley": "VOLLEY 1 / 10",
+      "score0": "0",
+      "score1": "0",
+      "moves": "4 LEFT",
+      "windArrow": "←",
+      "windValue": "-9",
+      "p1Active": true,
+      "p2Active": false,
+      "banner": "PLAYER 1VOLLEY 1 / 10",
+      "bannerShown": true,
+      "resultsHidden": true,
+      "resultsTitle": "PLAYER 1 WINS",
+      "res0": "0",
+      "res1": "0",
+      "floaters": 0,
+      "fireDisabled": false
+    }
   },
-  "shotStart": "4ae0d608dbbb69e6",
   "perf": {
-    "frames": 434,
-    "ms": 3006.3,
-    "fps": 144.4,
-    "p50": 6.9,
-    "p95": 7.1,
-    "max": 7.2,
-    "over20": 0,
-    "hudFps": 144
+    "frames": 364,
+    "ms": 3006.9,
+    "fps": 121.1,
+    "p50": 7.9,
+    "p95": 8.4,
+    "max": 171.6,
+    "over20": 1
   },
-  "afterRight": {
-    "angle": 79,
-    "power": 70,
-    "phase": 0
-  },
-  "afterUp": {
-    "angle": 79,
+  "shotBlast": "24ef7b274e29db66",
+  "shotFlight": "f6481541f061c05b",
+  "matchEnd": {
+    "angle": 135,
     "power": 100,
-    "phase": 0
+    "phase": 3,
+    "turn": 1,
+    "volley": 10,
+    "wind": -4,
+    "moves": [
+      3,
+      4
+    ],
+    "scores": [
+      0,
+      584
+    ],
+    "winner": 2,
+    "moving": false
   },
-  "shotFlight": "8415312fa4349410",
-  "shotBlast": "d5920c8c82a39826",
-  "shotAfter": "cb663be7cd76fd95",
-  "impact": {
-    "x": 533,
-    "y": 395,
-    "crater": 2053
-  },
+  "shotResults": "1ea9f1c9e1ea9ac0",
   "audio": {
     "hasContext": true,
     "state": "running",
     "played": {
-      "thump": 1,
-      "boom": 1,
-      "whoosh": 0
+      "thump": 20,
+      "boom": 6,
+      "whoosh": 0,
+      "chime": 6,
+      "rumble": 0,
+      "fanfare": 1
     }
   },
-  "afterR": {
-    "angle": 45,
-    "power": 70,
-    "phase": 0
+  "shotRematch": "d8f9699dd7d32ba5",
+  "shotAbove": "e937a14ce44c50d3",
+  "perfAfterRematch": {
+    "frames": 392,
+    "ms": 3000.3,
+    "fps": 130.7,
+    "p50": 7.6,
+    "p95": 8.3,
+    "max": 9,
+    "over20": 0
   },
-  "shotNew": "3cfbb5296cc27063",
-  "finishedAt": "2026-12-24T12:39:34.706Z"
+  "finishedAt": "2026-12-24T13:04:41.923Z"
 }
