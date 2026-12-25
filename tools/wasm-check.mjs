@@ -97,7 +97,7 @@ const explodedCodes = ev => ev.filter(x => x.code === 2).map(x => x.c);
 
 // 1. Module shape.
 check('wasm module has zero imports', imports.length === 0, imports.map(i => i.module + '.' + i.name).join(', '));
-const required = ['df_new', 'df_free', 'df_input', 'df_step', 'df_pop_event', 'df_hud', 'df_weapons', 'df_tank', 'df_weapon_name', 'df_weapon_desc', 'df_weapon_stats', 'df_set_mode', 'df_set_vfx', 'df_vfx_debug', 'df_render', 'df_terrain_hash', 'df_debug', 'df_debug_solid', 'df_test_scenario', 'df_test_setup', 'df_test_tank', 'df_test_fill', 'df_test_impact', 'blood_alloc', 'blood_free'];
+const required = ['df_new', 'df_free', 'df_input', 'df_step', 'df_pop_event', 'df_hud', 'df_weapons', 'df_tank', 'df_weapon_name', 'df_weapon_desc', 'df_weapon_stats', 'df_set_mode', 'df_set_vfx', 'df_vfx_debug', 'df_shell_audio', 'df_audio_fx', 'df_render', 'df_terrain_hash', 'df_debug', 'df_debug_solid', 'df_test_scenario', 'df_test_setup', 'df_test_tank', 'df_test_fill', 'df_test_impact', 'blood_alloc', 'blood_free'];
 const missing = required.filter(n => typeof e[n] !== 'function');
 check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? 'missing ' + missing.join(',') : `${required.length} exports, ${bytes.length} bytes`);
 
@@ -583,17 +583,21 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
 // 12b. Full 10-volley match using every one of the 20 weapons (fixed seed 777).
 // Run with cosmetic VFX fully on (flags 0) and fully off (flags 7): rules must match exactly.
 {
-  const runMatch = (seed, flags) => {
+  const runMatch = (seed, flags, hints = false) => {
     const h = e.df_new(seed);
     e.df_set_vfx(h, flags);
     const fired = [];
-    let steps = 0, ok = true;
+    let steps = 0, ok = true, sawShell = false, sawFx = false;
     for (let si = 0; si < 20; si++) {
       if (hudOf(h).phase !== 0 || hudOf(h).turn !== si % 2) { ok = false; break; }
       if (!e.df_input(h, 5, true)) { ok = false; break; }
       let ended = false, n = 0;
       while (!ended && n < 15000) {
         e.df_step(h, 1); n++; steps++;
+        if (hints) {
+          if (u64(e.df_shell_audio(h))) sawShell = true;
+          if (u64(e.df_audio_fx(h))) sawFx = true;
+        }
         const ph = hudOf(h).phase;
         if (ph === 0 || ph === 3) ended = true;
       }
@@ -604,9 +608,9 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
     const hud = hudOf(h), hash = u64(e.df_terrain_hash(h));
     const dbg = debugOf(h);
     e.df_free(h);
-    return { ok, hud, hash, fired, steps, dbg };
+    return { ok, hud, hash, fired, steps, dbg, sawShell, sawFx };
   };
-  const a = runMatch(777n, 0), b = runMatch(777n, 7), c = runMatch(777n, 1);
+  const a = runMatch(777n, 0), b = runMatch(777n, 7), c = runMatch(777n, 1), d = runMatch(777n, 0, true);
   const distinct = new Set(a.fired).size;
   check('full 10-volley match with all 20 weapons ends in Results, deterministic (seed 777)', a.ok && b.ok && c.ok && a.hud.phase === 3 && a.hud.volley === 10
     && a.fired.length === 20 && distinct === 20
@@ -618,6 +622,11 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
     && b.hash === a.hash && c.hash === a.hash && b.hud.winner === a.hud.winner && c.hud.winner === a.hud.winner
     && b.steps === a.steps && c.steps === a.steps && JSON.stringify(b.fired) === JSON.stringify(a.fired),
     `on ${a.hud.scores[0]}:${a.hud.scores[1]} / off ${b.hud.scores[0]}:${b.hud.scores[1]} / reduced ${c.hud.scores[0]}:${c.hud.scores[1]}`);
+  check('audio hints (shell flight + delayed effects) are cosmetic: identical match with hints polled every step', d.ok && d.sawShell && d.sawFx
+    && d.hash === a.hash && d.steps === a.steps && d.hud.winner === a.hud.winner
+    && d.hud.scores[0] === a.hud.scores[0] && d.hud.scores[1] === a.hud.scores[1]
+    && JSON.stringify(d.fired) === JSON.stringify(a.fired),
+    `hints shell ${d.sawShell}, fx ${d.sawFx}, ${d.hud.scores[0]}:${d.hud.scores[1]}, ${d.steps} steps, hash ${hex(d.hash)}`);
 }
 
 // 12c. VFX toolkit: pooled particles/rings/scorch, tank feedback, effects on/off parity.

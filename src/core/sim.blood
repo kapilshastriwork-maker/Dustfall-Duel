@@ -1848,6 +1848,51 @@ priv fn Game.award(mut g: Game, recipient: u8, pts: u32, victim: u8, weapon: u8)
     g.vfx.hit(vt.x, vt.y - dustfall.tank.HEIGHT / 2, dustfall.weapons.stats(weapon).color, g.vfx_flags)
 }
 
+/// Cosmetic audio hint (read-only): first active projectile packed as
+/// x 0..9, y 10..19, speed px/s 20..31, weapon 32..36, kind 37..39, active bit 40.
+/// Returns 0 when no projectile is active. Never read by any rule.
+pub fn Game.shell_audio(g: Game) -> u64 {
+    let i = 0u64
+    while i < dustfall.proj.MAX_PROJECTILES {
+        let p = g.projectiles[i]
+        if p.active {
+            let x = clamp_i32((p.x >> 16).to_i32(), 0, 1023)
+            let y = clamp_i32((p.y >> 16).to_i32(), 0, 1023)
+            let spd = isqrt_i64(p.vx * p.vx + p.vy * p.vy) >> 16
+            let s = if spd > 4095 { 4095 } else { spd.to_i32() }
+            let v: u64 = x.to_u64() & 1023
+            v |= (y.to_u64() & 1023) << 10
+            v |= (s.to_u64() & 4095) << 20
+            v |= (p.weapon.to_u64() & 31) << 32
+            v |= (p.kind.to_u64() & 7) << 37
+            v |= 1u64 << 40
+            return v
+        }
+        i += 1
+    }
+    0u64
+}
+
+/// Cosmetic audio hint (read-only): first active delayed effect packed as
+/// kind 0..2 (0 none, 1 echo, 2 meteor, 3 beam, 4 vortex, 5 chain),
+/// x 3..12, y 13..22, weapon 23..27, timer 28..39. Returns 0 when none.
+pub fn Game.fx_audio(g: Game) -> u64 {
+    let i = 0u64
+    while i < dustfall.proj.MAX_EFFECTS {
+        let e = g.effects[i]
+        if e.active {
+            let v: u64 = e.kind.to_u64() & 7
+            v |= (clamp_i32(e.x, 0, 1023).to_u64() & 1023) << 3
+            v |= (clamp_i32(e.y, 0, 1023).to_u64() & 1023) << 13
+            v |= (e.weapon.to_u64() & 31) << 23
+            v |= (e.timer.to_u64() & 4095) << 28
+            return v
+        }
+        i += 1
+    }
+    0u64
+}
+
 /// Test/debug helper: resolves `weapon`'s impact at (x, y); delayed effects and
 /// sub-projectiles run through InFlight, immediate impacts start Settling.
 pub fn Game.test_impact(mut g: Game, weapon: u8, x: i32, y: i32) {

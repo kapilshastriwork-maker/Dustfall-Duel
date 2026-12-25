@@ -203,6 +203,22 @@ pub fn df_set_vfx(handle: u64, flags: u32) -> bool {
     true
 }
 
+/// Cosmetic audio hints (read-only): active projectile x/y/speed/weapon/kind and
+/// first active delayed effect kind/x/y/weapon/timer. Never affects rules.
+@export("df_shell_audio")
+pub fn df_shell_audio(handle: u64) -> u64 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u64 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.game.shell_audio()
+}
+
+@export("df_audio_fx")
+pub fn df_audio_fx(handle: u64) -> u64 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u64 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.game.fx_audio()
+}
+
 /// Test/debug pack for VFX: particles 0..15, active rings 16..23, active scorch
 /// 24..31, flags 32..39, recoil P1 40..43, muzzle flash P1 44..47, hit flash P1
 /// 48..51, hit flash P2 52..55.
