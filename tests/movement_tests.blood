@@ -18,7 +18,8 @@ priv fn reset_movement(mut g: dustfall.sim.Game) {
     g.tank_falling = [false, false]
     g.dirt.clear()
     g.hold = 0
-    g.aim_accum = 0
+    g.hold_delay = [0u16; 4]
+    g.hold_repeat = [0u8; 4]
 }
 
 test "movement: flat ground, wall, edge, other tank and blocked reasons" {

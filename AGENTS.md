@@ -97,6 +97,16 @@ and JSON evidence land in `docs/screenshots/`.
     `df_move_block`; host shows "TOO STEEP" / "BLOCKED" beside MOVE). The
     slide takes `MOVE_ANIM_STEPS = 12` steps and samples the ground each
     step; firing and further moves are blocked while sliding.
+  - **Aim/power presses:** `Game.set_hold` applies +1/-1 immediately on a new
+    press (one tap = exactly 1; Left increases aim toward 180 = screen left,
+    Right decreases aim toward 0 = screen right, for both players; Up/Down
+    change power). Holding waits `HOLD_DELAY_STEPS = 36` steps (300 ms at
+    120 Hz) then repeats every `AIM_HOLD_STEPS = 2` steps (60/s) until
+    released. Repeated down while already held is ignored (OS key repeat safe
+    in host too via `e.repeat`); window blur releases held keys and on-screen
+    hold buttons via `releaseHeld` -> `df_input(..., false)`. Keys and deck
+    buttons use the same down/up path (`Game.hold_delay` / `hold_repeat` per
+    bit).
   - **Wind:** signed acceleration in px/s^2, `WIND_MIN..WIND_MAX = -40..40`
     (`+` blows right), added to `vx` every step of a projectile. Drawn from
     the game RNG at match start and again after each completed volley; the
@@ -398,6 +408,15 @@ experiments/capability/    Phase 1 capability probes (separate packages, not par
   settings screen (no draft, AI or menu yet).
 - Tests go in `tests/<area>_tests.blood` with `namespace dustfall.tests.<area>`.
 
+## Test coverage map (Playtest fixes: aim direction, movement, fullscreen, presses)
+
+| Fix | VM tests (`blood test --engine vm`) | Browser (`tools/play-test.mjs`) |
+|---|---|---|
+| 1. Angle direction: Left swings toward screen left, Right toward screen right, both players, keys + on-screen arrows | `match: Left arrow swings toward screen left and Right toward screen right for both players`; `sim: aim/power taps change exactly 1...`; `terrain weapons: buried tank aims...` | practice: tap/hold Left/Right keys and `#aim-left`/`#aim-right`; full match: player 2 arrows at 135° -> 136 -> 135 both keys and buttons |
+| 2. Movement: cause was `body_clear` rejecting the rectangular hull against uphill terrain even on flat pads (midpoint/target height delta 0, 34–42 solid cells in hull footprint); now 1 px ground-following path + local hull wall check; blocked shows reason and uses no move | `movement: flat ground, gentle slope, wall, edge, other tank and blocked reasons`; `movement: gentle 10 px slope...`; `movement: shallow Thumper crater is drivable`; `movement: generated hills are drivable across seeds 1&2 / 3&7 / 42&55 / 777&2024` (8 seeds, 4 moves each + P2); `match: moving slides 24 px...`; buried tank tests | real match: D/A keys and `#move-right`/`#move-left` buttons move 24 px and use one move each; blocked move at 0 moves stays put and shows `BLOCKED`; pillar shows `TOO STEEP`; buried tank drive blocked then cleared moves; Wasm `df_move_block` reason checks |
+| 3. Fullscreen/full-window 16:10 layout, compact bars, no scrolling/overlap, sharp pixels, pointer mapping, Fullscreen button + F + Esc | — (host/CSS; layout not in VM) | layout checks at 1366x768 (stage 992x620) and 1920x1080 (stage 1491x932), ratio 1.600, scroll == viewport, no bar overlap, crisp-edges, `fieldPoint` center/quarter mapping; F key and button toggle, Esc exits, label updates; screenshots `phase5-layout-1366x768.png`, `phase5-layout-1920x1080.png` |
+| 4. Presses: tap = exactly 1; hold waits 300 ms then repeats 60/s; keys and buttons same; OS repeat ignored; blur releases held keys/buttons | `sim: aim/power taps change exactly 1; holding waits 300 ms then repeats; clamps; P2 untouched`; `match: each tank keeps its own angle and power across turns`; `terrain weapons: buried tank aims...` | one tap of Arrow keys/Up/Down and `#aim-*`/`#power-*` changes exactly 1; autoRepeat keydown ignored; hold key angle 46@80ms -> 53@380ms -> 64@560ms -> stop; hold `#power-up` 71 -> 78 -> 89 -> stop; window blur stops held key and held button; full match P2 taps |
+
 ## Test coverage map (Phase 5 Audio DONE WHEN)
 
 | Requirement | Evidence |
@@ -407,11 +426,11 @@ experiments/capability/    Phase 1 capability probes (separate packages, not par
 | Shell whistle follows speed; tank move, hit, dirt settling, wind ambience, UI, turn change, low-score, win sounds | Flight loop playbackRate/gain driven by `df_shell_audio` speed + screen pan; event mappings in host; sound test plays all named extras (Tank move, Tank hit, Low score, Dirt settle, Settle thud, Wind ambience, UI click, Turn change, New map, Win fanfare, Draw chord) |
 | Original generative gameplay/results music, quieter than effects, ducked under big blasts | `synthMusic` seeded 8 s gameplay / 6 s results loops, normalized bed under SFX; `play-test.mjs`: results switch music loop, ducks 34 during full match |
 | Mixer: master, music, effects + mute saved in localStorage | `play-test.mjs`: sliders/mute update engine, labels and localStorage, restore defaults; `audio-check.mjs`: save to localStorage and restore on reload |
-| Limit simultaneous voices, limiter, pan by screen position, pitch variation, clean stopAll, suspend when hidden | `MAX_VOICES=24` oldest-steal + DynamicsCompressor limiter + StereoPanner + random pitch in `web/audio.js`; `audio-check.mjs`: voices rise and return to baseline, tab hidden suspends and visible resumes, stopAll disconnects to persistent baseline (next frame rebeds); `leak-check.mjs --matches 5`: liveGains stable at 6, live sources 2 after each match, listeners persistent 49 / transient 1, DOM 140, heap bounded, FPS ~130–145 |
+| Limit simultaneous voices, limiter, pan by screen position, pitch variation, clean stopAll, suspend when hidden | `MAX_VOICES=24` oldest-steal + DynamicsCompressor limiter + StereoPanner + random pitch in `web/audio.js`; `audio-check.mjs`: voices rise and return to baseline, tab hidden suspends and visible resumes, stopAll disconnects to persistent baseline (next frame rebeds); `leak-check.mjs --matches 5`: liveGains stable at 6, live sources 2 after each match, listeners persistent 52 / transient 2, DOM 144, heap bounded, FPS ~138–145 |
 | Sound is cosmetic: identical results audio on/off | `wasm-check.mjs`: audio hints polled every step of the full 20-weapon match gives identical hash/scores/steps/fired order; audio only reads events/hints |
 | Practice sound test plays every sound by name | `play-test.mjs`: SOUND TEST button plays all 77 names in order with label (screenshot `phase5-sound-test.png`), all 23 sound key groups increment, returns to 2 voices / 11 nodes; `sound-test` disabled in match |
 | No clipping / no silent sounds offline | `tools/audio-check.mjs` + `docs/screenshots/audio-check.json` |
-| Voice/node counts return to baseline after a match; frame times no worse | `play-test.mjs`: Rematch leaves 2 voices / 11 live nodes / 0 SFX voices, post-match FPS passes; `leak-check.mjs`; `play-test` start/stress/post-match FPS all pass (avg 116–131 fps) |
+| Voice/node counts return to baseline after a match; frame times no worse | `play-test.mjs`: Rematch leaves 2 voices / 11 live nodes / 0 SFX voices, post-match FPS passes; `leak-check.mjs`; `play-test` start/stress/post-match FPS all pass (start 144 fps, Hailstorm 144.5, stress 97.1, post-rematch 132.1) |
 
 ## Test coverage map (Phase 4 VFX DONE WHEN)
 

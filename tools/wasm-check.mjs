@@ -554,7 +554,7 @@ const moveBlockReason = e.df_move_block(h);
 {
   const h = e.df_new(4242n);
   e.df_test_scenario(h, 0);
-  e.df_input(h, 4, true); advance(h, 120); e.df_input(h, 4, false);
+  e.df_input(h, 4, true); advance(h, 160); e.df_input(h, 4, false);
   const p1power = hudOf(h).power;
   let allFired = true;
   for (let shot = 0; shot < 20; shot++) {

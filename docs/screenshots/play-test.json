@@ -1,6 +1,6 @@
 {
   "headless": true,
-  "startedAt": "2026-12-25T00:54:41.163Z",
+  "startedAt": "2026-12-25T07:31:15.052Z",
   "initial": {
     "hud": {
       "angle": 45,
@@ -8,7 +8,7 @@
       "phase": 0,
       "turn": 0,
       "volley": 0,
-      "wind": -36,
+      "wind": -32,
       "moves": [
         4,
         4
@@ -23,7 +23,7 @@
       "demoActive": false
     },
     "weapons": {
-      "weapon": 2,
+      "weapon": 14,
       "mode": 0,
       "slot": 0,
       "unused0": 1023,
@@ -40,7 +40,7 @@
       "score1": "0",
       "moves": "4 LEFT",
       "windArrow": "←",
-      "windValue": "-36",
+      "windValue": "-32",
       "p1Active": true,
       "p2Active": false,
       "banner": "PLAYER 1VOLLEY 1 / 10",
@@ -59,9 +59,9 @@
       "soundTestLabel": "",
       "settingsHidden": true,
       "demoActive": false,
-      "weaponName": "Pinpoint",
-      "weaponMeta": "150 pts · r16 · cap 150",
-      "weaponDesc": "Tiny, precise blast. Direct hits score the most.",
+      "weaponName": "Arc Coil",
+      "weaponMeta": "70 pts · r20 · cap 100",
+      "weaponDesc": "Chains lightning between tanks near the impact.",
       "weaponLeft": "10 LEFT",
       "weaponNextDisabled": false,
       "practice": false,
@@ -70,18 +70,18 @@
       "toolsVisible": false
     }
   },
-  "shotStart": "01e8e9625920eb1c",
-  "shotSettings": "a4d4edc5d3a6f71d",
+  "shotStart": "8e21d0f1f823d0b5",
+  "shotSettings": "969d329cc65032f3",
   "perf": {
-    "frames": 424,
-    "ms": 3003.8,
-    "fps": 141.2,
+    "frames": 433,
+    "ms": 3001.9,
+    "fps": 144.2,
     "p50": 6.9,
     "p95": 7.1,
-    "max": 13.9,
+    "max": 7.2,
     "over20": 0
   },
-  "shotSoundTest": "08000081df737720",
+  "shotSoundTest": "7c476c0a1f75e909",
   "soundTest": {
     "count": 77,
     "label": "SOUND TEST 3/77 — Thumper impact",
@@ -91,9 +91,9 @@
       "liveNodes": 11
     }
   },
-  "shotPractice": "276bb78f560676cf",
-  "shotHailstorm": "d4539c27f991f088",
-  "shotLantern": "21afb7e71c42cd13",
+  "shotPractice": "ed05d21728485029",
+  "shotHailstorm": "87dc44974bb52992",
+  "shotLantern": "d4216a16d6ed190a",
   "batchA": [
     {
       "id": 0,
@@ -209,20 +209,20 @@
     }
   ],
   "perfFx": {
-    "frames": 215,
-    "ms": 1506.5,
-    "fps": 142.7,
+    "frames": 217,
+    "ms": 1501.5,
+    "fps": 144.5,
     "p50": 6.9,
-    "p95": 7.2,
-    "max": 14,
+    "p95": 7.1,
+    "max": 7.2,
     "over20": 0
   },
-  "shotAbove": "da849e37577106c0",
-  "shotBury": "604042e326184ac8",
-  "shotPillar": "7a1dd3f7f5c85e21",
-  "shotMole": "2696d183cf3be21a",
-  "shotScoop": "3c718bdacf6a7c1b",
-  "shotMudslinger": "215521eacabda9cc",
+  "shotAbove": "df1446acc8e4e047",
+  "shotBury": "385d9e37156fefcb",
+  "shotPillar": "c7e8a5219d3750b5",
+  "shotMole": "0aa6c83cd1d4c9e2",
+  "shotScoop": "45845d70262da2a4",
+  "shotMudslinger": "197b7a67c3af8ed5",
   "batchB": [
     {
       "id": 8,
@@ -265,10 +265,10 @@
       "meta": "20 pts · r28 · cap 20"
     }
   ],
-  "shotCinder": "8bf91bf1e8c9a710",
-  "shotSkyLance": "d921644d3f937c54",
-  "shotVortex": "026d86f25a6156bd",
-  "shotMeteor": "f4a7995a79ea988d",
+  "shotCinder": "621996c5e23299e1",
+  "shotSkyLance": "51ae05891e3952db",
+  "shotVortex": "e08f69cf6d0d79cf",
+  "shotMeteor": "b17b114e7f5bfb83",
   "batchC": [
     {
       "id": 12,
@@ -351,19 +351,19 @@
       "meta": "100 pts · r58 · cap 100"
     }
   ],
-  "shotStress": "502e089c912cb1ce",
+  "shotStress": "9e87cd72d51e7f19",
   "perfStress": {
-    "frames": 208,
-    "ms": 1800.3,
-    "fps": 115.5,
-    "p50": 7,
-    "p95": 14,
-    "max": 20.8,
-    "over20": 1
+    "frames": 175,
+    "ms": 1801.9,
+    "fps": 97.1,
+    "p50": 7.1,
+    "p95": 20.8,
+    "max": 21.1,
+    "over20": 17
   },
-  "shotDemo": "f697623e34a6f94d",
-  "shotBlast": "12ea684b9302e133",
-  "shotFlight": "64e6278f083b043f",
+  "shotDemo": "684f395b3aa2ada1",
+  "shotBlast": "8412d0e0f4557e4c",
+  "shotFlight": "6164139616650d7e",
   "matchLog": [
     {
       "shot": 0,
@@ -371,7 +371,7 @@
       "slot": 0,
       "rem": 10,
       "afterRem": 10,
-      "afterWeapon": 1,
+      "afterWeapon": 10,
       "phase": 0,
       "turn": 1,
       "volley": 0,
@@ -382,11 +382,11 @@
     },
     {
       "shot": 1,
-      "weapon": 1,
+      "weapon": 10,
       "slot": 0,
       "rem": 10,
       "afterRem": 9,
-      "afterWeapon": 17,
+      "afterWeapon": 15,
       "phase": 0,
       "turn": 0,
       "volley": 1,
@@ -397,11 +397,11 @@
     },
     {
       "shot": 2,
-      "weapon": 17,
+      "weapon": 15,
       "slot": 1,
       "rem": 9,
       "afterRem": 9,
-      "afterWeapon": 5,
+      "afterWeapon": 11,
       "phase": 0,
       "turn": 1,
       "volley": 1,
@@ -412,11 +412,11 @@
     },
     {
       "shot": 3,
-      "weapon": 5,
+      "weapon": 11,
       "slot": 1,
       "rem": 9,
       "afterRem": 8,
-      "afterWeapon": 2,
+      "afterWeapon": 17,
       "phase": 0,
       "turn": 0,
       "volley": 2,
@@ -427,11 +427,11 @@
     },
     {
       "shot": 4,
-      "weapon": 2,
+      "weapon": 17,
       "slot": 2,
       "rem": 8,
       "afterRem": 8,
-      "afterWeapon": 18,
+      "afterWeapon": 5,
       "phase": 0,
       "turn": 1,
       "volley": 2,
@@ -442,11 +442,11 @@
     },
     {
       "shot": 5,
-      "weapon": 18,
+      "weapon": 5,
       "slot": 2,
       "rem": 8,
       "afterRem": 7,
-      "afterWeapon": 11,
+      "afterWeapon": 13,
       "phase": 0,
       "turn": 0,
       "volley": 3,
@@ -457,11 +457,11 @@
     },
     {
       "shot": 6,
-      "weapon": 11,
+      "weapon": 13,
       "slot": 3,
       "rem": 7,
       "afterRem": 7,
-      "afterWeapon": 14,
+      "afterWeapon": 1,
       "phase": 0,
       "turn": 1,
       "volley": 3,
@@ -472,11 +472,11 @@
     },
     {
       "shot": 7,
-      "weapon": 14,
+      "weapon": 1,
       "slot": 3,
       "rem": 7,
       "afterRem": 6,
-      "afterWeapon": 12,
+      "afterWeapon": 2,
       "phase": 0,
       "turn": 0,
       "volley": 4,
@@ -487,11 +487,11 @@
     },
     {
       "shot": 8,
-      "weapon": 12,
+      "weapon": 2,
       "slot": 4,
       "rem": 6,
       "afterRem": 6,
-      "afterWeapon": 3,
+      "afterWeapon": 18,
       "phase": 0,
       "turn": 1,
       "volley": 4,
@@ -502,11 +502,11 @@
     },
     {
       "shot": 9,
-      "weapon": 3,
+      "weapon": 18,
       "slot": 4,
       "rem": 6,
       "afterRem": 5,
-      "afterWeapon": 13,
+      "afterWeapon": 0,
       "phase": 0,
       "turn": 0,
       "volley": 5,
@@ -517,7 +517,7 @@
     },
     {
       "shot": 10,
-      "weapon": 13,
+      "weapon": 0,
       "slot": 5,
       "rem": 5,
       "afterRem": 5,
@@ -536,7 +536,7 @@
       "slot": 5,
       "rem": 5,
       "afterRem": 4,
-      "afterWeapon": 8,
+      "afterWeapon": 14,
       "phase": 0,
       "turn": 0,
       "volley": 6,
@@ -547,11 +547,11 @@
     },
     {
       "shot": 12,
-      "weapon": 8,
+      "weapon": 14,
       "slot": 6,
       "rem": 4,
       "afterRem": 4,
-      "afterWeapon": 19,
+      "afterWeapon": 9,
       "phase": 0,
       "turn": 1,
       "volley": 6,
@@ -562,7 +562,7 @@
     },
     {
       "shot": 13,
-      "weapon": 19,
+      "weapon": 9,
       "slot": 6,
       "rem": 4,
       "afterRem": 3,
@@ -581,7 +581,7 @@
       "slot": 7,
       "rem": 3,
       "afterRem": 3,
-      "afterWeapon": 7,
+      "afterWeapon": 12,
       "phase": 0,
       "turn": 1,
       "volley": 7,
@@ -592,11 +592,11 @@
     },
     {
       "shot": 15,
-      "weapon": 7,
+      "weapon": 12,
       "slot": 7,
       "rem": 3,
       "afterRem": 2,
-      "afterWeapon": 10,
+      "afterWeapon": 8,
       "phase": 0,
       "turn": 0,
       "volley": 8,
@@ -607,11 +607,11 @@
     },
     {
       "shot": 16,
-      "weapon": 10,
+      "weapon": 8,
       "slot": 8,
       "rem": 2,
       "afterRem": 2,
-      "afterWeapon": 0,
+      "afterWeapon": 3,
       "phase": 0,
       "turn": 1,
       "volley": 8,
@@ -622,11 +622,11 @@
     },
     {
       "shot": 17,
-      "weapon": 0,
+      "weapon": 3,
       "slot": 8,
       "rem": 2,
       "afterRem": 1,
-      "afterWeapon": 15,
+      "afterWeapon": 7,
       "phase": 0,
       "turn": 0,
       "volley": 9,
@@ -637,11 +637,11 @@
     },
     {
       "shot": 18,
-      "weapon": 15,
+      "weapon": 7,
       "slot": 9,
       "rem": 1,
       "afterRem": 1,
-      "afterWeapon": 9,
+      "afterWeapon": 19,
       "phase": 0,
       "turn": 1,
       "volley": 9,
@@ -652,7 +652,7 @@
     },
     {
       "shot": 19,
-      "weapon": 9,
+      "weapon": 19,
       "slot": 9,
       "rem": 1,
       "afterRem": 0,
@@ -672,21 +672,21 @@
     "phase": 3,
     "turn": 1,
     "volley": 10,
-    "wind": 34,
+    "wind": -29,
     "moves": [
       4,
       4
     ],
     "scores": [
       0,
-      696
+      445
     ],
     "winner": 2,
     "moving": false,
     "barrelBlocked": false,
     "demoActive": false
   },
-  "shotResults": "6304d7196e4ab729",
+  "shotResults": "9bf3c9dcb07bb9fe",
   "audio": {
     "hasContext": true,
     "state": "running",
@@ -699,8 +699,8 @@
     "musicMode": "results",
     "voices": 3,
     "sfxVoices": 1,
-    "peakVoices": 16,
-    "createdVoices": 464,
+    "peakVoices": 15,
+    "createdVoices": 459,
     "liveNodes": 14,
     "persistentNodes": 5,
     "musicNodes": 3,
@@ -710,8 +710,9 @@
     "ducks": 34,
     "played": {
       "thump": 66,
-      "boom": 170,
+      "boom": 167,
       "fanfare": 1,
+      "MOVE": 10,
       "CLICK": 14,
       "MAP": 5,
       "TURN": 22,
@@ -729,7 +730,7 @@
       "I:3": 10,
       "L:4": 4,
       "F:4": 1,
-      "I:4": 25,
+      "I:4": 23,
       "L:5": 4,
       "F:5": 1,
       "I:5": 19,
@@ -738,7 +739,7 @@
       "I:6": 4,
       "L:7": 4,
       "F:7": 1,
-      "I:7": 4,
+      "I:7": 3,
       "L:8": 4,
       "F:8": 1,
       "I:8": 4,
@@ -779,10 +780,9 @@
       "WARN:meteor": 1,
       "WARN:vortex": 1,
       "WARN:echo": 1,
-      "MOVE": 6,
-      "HIT": 19,
-      "LOW": 15,
-      "DIRT": 9,
+      "HIT": 15,
+      "LOW": 10,
+      "DIRT": 12,
       "THUD": 68,
       "WIND": 1,
       "WIN": 2,
@@ -795,10 +795,10 @@
       "1": 4,
       "2": 3,
       "3": 9,
-      "4": 24,
+      "4": 22,
       "5": 18,
       "6": 3,
-      "7": 3,
+      "7": 2,
       "8": 3,
       "9": 3,
       "10": 3,
@@ -814,15 +814,144 @@
     },
     "buffersCached": 77
   },
-  "shotRematch": "6d22a32f3a250e88",
+  "shotRematch": "6fb8ab08e0d80665",
   "perfAfterRematch": {
-    "frames": 350,
-    "ms": 3004.4,
-    "fps": 116.5,
+    "frames": 397,
+    "ms": 3005.3,
+    "fps": 132.1,
     "p50": 7,
-    "p95": 14,
-    "max": 20.7,
-    "over20": 1
+    "p95": 13.9,
+    "max": 20.8,
+    "over20": 2
   },
-  "finishedAt": "2026-12-25T00:58:04.520Z"
+  "layout1366": {
+    "vw": 1366,
+    "vh": 768,
+    "scrollW": 1366,
+    "scrollH": 768,
+    "bodyScrollW": 1366,
+    "bodyScrollH": 768,
+    "stage": {
+      "x": 187,
+      "y": 47.875,
+      "w": 992,
+      "h": 620,
+      "ratio": 1.6
+    },
+    "canvas": {
+      "x": 187,
+      "y": 47.875,
+      "w": 992,
+      "h": 620
+    },
+    "topbar": {
+      "x": 8,
+      "y": 6,
+      "w": 1350,
+      "h": 36
+    },
+    "deck": {
+      "x": 8,
+      "y": 673.734375,
+      "w": 1350,
+      "h": 86.265625
+    },
+    "overlaps": false,
+    "sharp": "crisp-edges"
+  },
+  "shotLayout1366": "79da8695e4278ffa",
+  "layout1920": {
+    "vw": 1920,
+    "vh": 1080,
+    "scrollW": 1920,
+    "scrollH": 1080,
+    "bodyScrollW": 1920,
+    "bodyScrollH": 1080,
+    "stage": {
+      "x": 214.5,
+      "y": 47.875,
+      "w": 1491,
+      "h": 932,
+      "ratio": 1.599785407725322
+    },
+    "canvas": {
+      "x": 214.5,
+      "y": 47.875,
+      "w": 1491,
+      "h": 932
+    },
+    "topbar": {
+      "x": 8,
+      "y": 6,
+      "w": 1904,
+      "h": 36
+    },
+    "deck": {
+      "x": 8,
+      "y": 985.734375,
+      "w": 1904,
+      "h": 86.265625
+    },
+    "overlaps": false,
+    "sharp": "crisp-edges"
+  },
+  "shotLayout1920": "e40b606ae13994ad",
+  "fullscreen": {
+    "fsOn": {
+      "fs": {
+        "active": true,
+        "native": false,
+        "pseudo": true,
+        "label": "FEXIT FULLSCREEN"
+      },
+      "layout": {
+        "vw": 1344,
+        "vh": 905,
+        "scrollW": 1344,
+        "scrollH": 905,
+        "bodyScrollW": 1344,
+        "bodyScrollH": 905,
+        "stage": {
+          "x": 45.5,
+          "y": 35.875,
+          "w": 1253,
+          "h": 783,
+          "ratio": 1.6002554278416348
+        },
+        "canvas": {
+          "x": 45.5,
+          "y": 35.875,
+          "w": 1253,
+          "h": 783
+        },
+        "topbar": {
+          "x": 0,
+          "y": 0,
+          "w": 1344,
+          "h": 36
+        },
+        "deck": {
+          "x": 0,
+          "y": 818.734375,
+          "w": 1344,
+          "h": 86.265625
+        },
+        "overlaps": false,
+        "sharp": "crisp-edges"
+      }
+    },
+    "fsOff": {
+      "active": false,
+      "native": false,
+      "pseudo": false,
+      "label": "FFULLSCREEN"
+    },
+    "fsBtnState": {
+      "active": true,
+      "native": false,
+      "pseudo": true,
+      "label": "FEXIT FULLSCREEN"
+    }
+  },
+  "finishedAt": "2026-12-25T07:34:43.464Z"
 }

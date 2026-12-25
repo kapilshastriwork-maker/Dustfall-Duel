@@ -111,40 +111,61 @@ test "sim: known scenario 0 shot crater removes only pixels inside the radius" {
     assert g.crater_px > 1700 && g.crater_px < 2000
 }
 
-test "sim: aiming keys change only the active tank's angle and power, with clamps" {
+test "sim: aim/power taps change exactly 1; holding waits 300 ms then repeats; clamps; P2 untouched" {
     let g = dustfall.sim.Game.new(7)
     assert g.load_scenario(0)
-    // Player 1 holds Left: swings toward the left of the screen (aim -> 180).
+    // Tap Left: exactly +1 immediately (swings toward screen left, aim -> 180).
     assert g.input(dustfall.sim.INPUT_LEFT, true)
-    g.step()
-    assert g.tanks[0].aim == 45
-    g.step()
     assert g.tanks[0].aim == 46
-    for _ in 0..300 {
-        g.step()
-    }
-    assert g.tanks[0].aim == 180
     let _ = g.input(dustfall.sim.INPUT_LEFT, false)
-    // Hold Right: swings toward the right of the screen (aim -> 0).
-    let _ = g.input(dustfall.sim.INPUT_RIGHT, true)
-    for _ in 0..400 {
-        g.step()
-    }
+    assert g.tanks[0].aim == 46
+    // Hold Left: immediate +1, no repeat during 35 steps, repeat at step 36
+    // (300 ms), then every 2 steps (60/s).
+    assert g.input(dustfall.sim.INPUT_LEFT, true)
+    assert g.tanks[0].aim == 47
+    for _ in 0..35 { g.step() }
+    assert g.tanks[0].aim == 47
+    g.step()
+    assert g.tanks[0].aim == 48
+    g.step()
+    assert g.tanks[0].aim == 48
+    g.step()
+    assert g.tanks[0].aim == 49
+    let _ = g.input(dustfall.sim.INPUT_LEFT, false)
+    // A second down while held is ignored (OS key repeat safe).
+    assert g.input(dustfall.sim.INPUT_LEFT, true)
+    assert g.tanks[0].aim == 50
+    assert g.input(dustfall.sim.INPUT_LEFT, true)
+    assert g.tanks[0].aim == 50
+    let _ = g.input(dustfall.sim.INPUT_LEFT, false)
+    // Right swings toward screen right (aim -> 0); clamps.
+    g.tanks[0].aim = 2
+    assert g.input(dustfall.sim.INPUT_RIGHT, true)
+    assert g.tanks[0].aim == 1
+    for _ in 0..40 { g.step() }
     assert g.tanks[0].aim == 0
     let _ = g.input(dustfall.sim.INPUT_RIGHT, false)
-    // Power up to 100, then down to 0.
-    let _ = g.input(dustfall.sim.INPUT_POWER_UP, true)
-    for _ in 0..300 {
-        g.step()
-    }
+    g.tanks[0].aim = 178
+    assert g.input(dustfall.sim.INPUT_LEFT, true)
+    assert g.tanks[0].aim == 179
+    for _ in 0..40 { g.step() }
+    assert g.tanks[0].aim == 180
+    let _ = g.input(dustfall.sim.INPUT_LEFT, false)
+    // Power taps and clamps.
+    g.tanks[0].power = 99
+    assert g.input(dustfall.sim.INPUT_POWER_UP, true)
     assert g.tanks[0].power == 100
     let _ = g.input(dustfall.sim.INPUT_POWER_UP, false)
-    let _ = g.input(dustfall.sim.INPUT_POWER_DOWN, true)
-    for _ in 0..300 {
-        g.step()
-    }
+    g.tanks[0].power = 1
+    assert g.input(dustfall.sim.INPUT_POWER_DOWN, true)
     assert g.tanks[0].power == 0
     let _ = g.input(dustfall.sim.INPUT_POWER_DOWN, false)
+    g.tanks[0].power = 60
+    assert g.input(dustfall.sim.INPUT_POWER_UP, true)
+    assert g.tanks[0].power == 61
+    for _ in 0..36 { g.step() }
+    assert g.tanks[0].power == 62
+    let _ = g.input(dustfall.sim.INPUT_POWER_UP, false)
     // Player 2's aim and power were never touched.
     assert g.tanks[1].aim == 135 && g.tanks[1].power == 70
 }

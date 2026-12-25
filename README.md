@@ -22,17 +22,23 @@ Builds `web/dustfall.wasm` with Blood 0.0.22, serves `web/` on localhost and
 opens the browser (use `--no-open` or `--port N` if needed). Requires Blood
 0.0.22 (see `docs/blood-version.md`) and Node 24.
 
-**Controls (keyboard):** `←` `→` aim (0–180°), `↑` `↓` power (0–100),
-`A` `D` move (4 moves per player, 24 px each), `Q` `E` previous/next weapon,
-`Space` fire. In **Practice** mode: `Z` `X` move the target, `T` raises a test
-pillar between the tanks, `B` buries the shooter under a mound, `G` starts
-**Demo all weapons** (fires all 20 in turn), `R` resets the map. The
-**SETTINGS** button toggles screen shake, flashes & light and reduced
-particles; the browser's reduced-motion preference turns shake/slow motion off
-and defaults to calmer effects. On the results screen `Space`/`Enter` or the Rematch button starts a new
-match. The control deck below the field has mouse and touch buttons for
-everything, plus a MATCH / PRACTICE toggle. Click or press a key once to
-enable sound.
+**Controls (keyboard):** `←` `→` swing the barrel toward the left / right of
+the screen for both players (0–180°), `↑` `↓` power (0–100), `A` `D` move
+left / right (4 moves per player, 24 px each, following hills and shallow
+craters), `Q` `E` previous/next weapon, `Space` fire. A tap changes aim or
+power by exactly 1; hold for about 300 ms and it repeats until released. A
+blocked move shows `TOO STEEP` or `BLOCKED` and uses no move. `F` (or the
+Fullscreen button) toggles fullscreen and `Esc` exits. In **Practice** mode:
+`Z` `X` move the target, `T` raises a test pillar between the tanks, `B`
+buries the shooter under a mound, `G` starts **Demo all weapons** (fires all
+20 in turn), `Y` runs the Sound Test, `R` resets the map. The **SETTINGS**
+button toggles screen shake, flashes & light, reduced particles and the
+master/music/effects audio mixer with mute; the browser's reduced-motion
+preference turns shake/slow motion off and defaults to calmer effects. On the
+results screen `Space`/`Enter` or the Rematch button starts a new match. The
+control deck below the field has mouse and touch buttons for everything, plus
+a MATCH / PRACTICE toggle. The field fills the window at 16:10 with sharp
+pixels at any size. Click or press a key once to enable sound.
 
 ## Modes & rules
 

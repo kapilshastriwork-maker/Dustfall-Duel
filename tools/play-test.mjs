@@ -325,6 +325,85 @@ async function main() {
     check('practice Sound Test button plays every one of the 77 sounds by name and stops cleanly', stStarted && stDone && stNames.length === 77 && stEnd.history.length === stNames.length && stEnd.history.every((n, i) => n === stNames[i]) && new Set(stNames).size === stNames.length && stMid.active && stMid.label.startsWith(`SOUND TEST ${stMid.index}/${stNames.length} — `) && stDom.soundTestLabel.startsWith('SOUND TEST') && stPlayed.length === stExpect.length && stAudio.sfxVoices === 0 && stAudio.voices === 2 && stAudio.liveNodes === 11 && (await evaluate('window.dustfall.hud().phase')) === 0, `played ${stEnd.history.length}/${stNames.length}, keys ${stPlayed.length}/${stExpect.length}, label "${stMid.label}", after ${stAudio.voices}v/${stAudio.liveNodes}n`);
     results.soundTest = { count: stNames.length, label: stMid.label, played: stPlayed.length, after: { voices: stAudio.voices, liveNodes: stAudio.liveNodes } };
 
+    // --------------------------------------- press behavior: taps and holds --
+    await setupTest(0, 45, 70);
+    await sleep(100);
+    const p0 = await hud();
+    await tap('ArrowLeft', 'ArrowLeft', 37); await sleep(45); const pAL = await hud();
+    await tap('ArrowRight', 'ArrowRight', 39); await sleep(45); const pAR = await hud();
+    await clickSel('#aim-left'); const pBL = await hud();
+    await clickSel('#aim-right'); const pBR = await hud();
+    await tap('ArrowUp', 'ArrowUp', 38); await sleep(45); const pAU = await hud();
+    await tap('ArrowDown', 'ArrowDown', 40); await sleep(45); const pAD = await hud();
+    await clickSel('#power-up'); const pBU = await hud();
+    await clickSel('#power-down'); const pBD = await hud();
+    check('one tap of angle/power keys and on-screen buttons changes exactly 1, Left/Right toward screen left/right', p0.angle === 45 && pAL.angle === 46 && pAR.angle === 45 && pBL.angle === 46 && pBR.angle === 45 && p0.power === 70 && pAU.power === 71 && pAD.power === 70 && pBU.power === 71 && pBD.power === 70, `angle ${p0.angle}->${pAL.angle}->${pAR.angle}->${pBL.angle}->${pBR.angle}; power ${p0.power}->${pAU.power}->${pAD.power}->${pBU.power}->${pBD.power}`);
+
+    // OS key repeat (autoRepeat) is ignored: one press is still exactly +1.
+    await key('down', 'ArrowLeft', 'ArrowLeft', 37);
+    await sleep(40);
+    const pRep0 = await hud();
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, nativeVirtualKeyCode: 37, autoRepeat: true });
+    await sleep(60);
+    const pRep1 = await hud();
+    await key('up', 'ArrowLeft', 'ArrowLeft', 37);
+    await sleep(60);
+    const pRep2 = await hud();
+    check('OS key repeat is ignored; one press changes the angle by exactly 1', pRep0.angle === 46 && pRep1.angle === 46 && pRep2.angle === 46, `angle ${pRep0.angle} -> ${pRep1.angle} -> ${pRep2.angle}`);
+
+    // Hold key: ~300 ms wait then repeats until released.
+    await setupTest(0, 45, 70);
+    await sleep(100);
+    await key('down', 'ArrowLeft', 'ArrowLeft', 37);
+    await sleep(80); const hHold0 = await hud();
+    await sleep(300); const hHold1 = await hud();
+    await sleep(180); const hHold2 = await hud();
+    await key('up', 'ArrowLeft', 'ArrowLeft', 37);
+    await sleep(120); const hHold3 = await hud();
+    await sleep(180); const hHold4 = await hud();
+    check('holding an angle key waits ~300 ms, then repeats until released', hHold0.angle === 46 && hHold1.angle >= 47 && hHold2.angle > hHold1.angle && hHold3.angle === hHold4.angle, `angle ${hHold0.angle} (80ms) -> ${hHold1.angle} (380ms) -> ${hHold2.angle} (560ms) -> stop ${hHold3.angle}/${hHold4.angle}`);
+
+    // Hold on-screen power button: same delay/repeat/release behavior.
+    await setupTest(0, 45, 70);
+    await sleep(100);
+    const upRect = await rectOf('#power-up');
+    await mouseDown(upRect.x, upRect.y);
+    await sleep(80); const bHold0 = await hud();
+    await sleep(300); const bHold1 = await hud();
+    await sleep(160); const bHold2 = await hud();
+    await mouseUp(upRect.x, upRect.y);
+    await sleep(120); const bHold3 = await hud();
+    await sleep(180); const bHold4 = await hud();
+    check('holding an on-screen button waits ~300 ms, then repeats until released', bHold0.power === 71 && bHold1.power >= 72 && bHold2.power > bHold1.power && bHold3.power === bHold4.power, `power ${bHold0.power} (80ms) -> ${bHold1.power} (380ms) -> ${bHold2.power} (560ms) -> stop ${bHold3.power}/${bHold4.power}`);
+
+    // Losing window focus releases held keys and buttons and stops repeating.
+    await setupTest(0, 45, 70);
+    await sleep(100);
+    await key('down', 'ArrowUp', 'ArrowUp', 38);
+    await sleep(400);
+    const blur0 = await hud();
+    await evaluate('window.dispatchEvent(new Event("blur"))');
+    await sleep(90);
+    const blur1 = await hud();
+    await sleep(220);
+    const blur2 = await hud();
+    await key('up', 'ArrowUp', 'ArrowUp', 38);
+    await setupTest(0, 45, 70);
+    await sleep(100);
+    const downRect = await rectOf('#power-down');
+    await mouseDown(downRect.x, downRect.y);
+    await sleep(400);
+    const blurBtn0 = await hud();
+    await evaluate('window.dispatchEvent(new Event("blur"))');
+    await sleep(90);
+    const blurBtn1 = await hud();
+    await sleep(220);
+    const blurBtn2 = await hud();
+    await mouseUp(downRect.x, downRect.y);
+    check('window blur releases held keys and buttons and stops repeating', blur0.power > 71 && blur2.power === blur1.power && blurBtn0.power < 69 && blurBtn2.power === blurBtn1.power, `key ${blur0.power}->${blur1.power}/${blur2.power}, button ${blurBtn0.power}->${blurBtn1.power}/${blurBtn2.power}`);
+    await setupTest(0, 45, 70);
+    await sleep(100);
+
     // Aim straight up, power 0: a Thumper shell falls back on the shooter (self-hit).
     const to90 = await holdKeyUntil('ArrowLeft', 'ArrowLeft', 37, 'window.dustfall.hud().angle >= 90', 3000);
     const toZero = await holdSelUntil('#power-down', 'window.dustfall.hud().power === 0', 3000);
@@ -655,6 +734,15 @@ async function main() {
       if (!cardOk || !advanced) matchOk = false;
       prevSlot[expectedTurn] = wBefore.slot;
       prevWeapon[expectedTurn] = wBefore.weapon;
+      if (si === 1) {
+        // Player 2's first turn: Left/Right keys and on-screen arrows swing toward screen left/right, exactly 1 per tap.
+        const p2a0 = (await hud()).angle;
+        await tap('ArrowLeft', 'ArrowLeft', 37); await sleep(45); const p2aL = (await hud()).angle;
+        await tap('ArrowRight', 'ArrowRight', 39); await sleep(45); const p2aR = (await hud()).angle;
+        await clickSel('#aim-left'); const p2bL = (await hud()).angle;
+        await clickSel('#aim-right'); const p2bR = (await hud()).angle;
+        check('player 2 arrow keys and on-screen arrows swing toward screen left/right by 1 per tap', p2a0 === 135 && p2aL === 136 && p2aR === 135 && p2bL === 136 && p2bR === 135, `angle ${p2a0}->${p2aL}->${p2aR}->${p2bL}->${p2bR}`);
+      }
       // Fire with the button on the first shot, Space on the rest.
       if (si === 0) await clickSel('#fire'); else { await key('down', ' ', 'Space', 32); await key('up', ' ', 'Space', 32); }
       // A shot blocked at the barrel (buried tank) goes InFlight -> Settling within one
@@ -754,7 +842,7 @@ async function main() {
       && /pixelated|crisp-edges/.test(L.sharp);
     for (const [vw, vh, shotName] of [[1366, 768, 'phase5-layout-1366x768.png'], [1920, 1080, 'phase5-layout-1920x1080.png']]) {
       await send('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 1, mobile: false });
-      await sleep(260);
+      await sleep(320);
       const L = await evaluate('window.dustfall.layout()');
       const fp = await evaluate(`(() => { const c = window.dustfall.layout().canvas; return { mid: window.dustfall.fieldPoint(c.x + c.w / 2, c.y + c.h / 2), q: window.dustfall.fieldPoint(c.x + c.w * 0.25, c.y + c.h * 0.75) }; })()`);
       results['layout' + vw] = L;

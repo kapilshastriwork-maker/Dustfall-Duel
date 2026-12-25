@@ -178,7 +178,11 @@ pub struct Game {
     /// Reason code of the last failed move attempt (0 none, 1 too steep, 2 blocked).
     pub move_block: u8
     pub hold: u32
-    pub aim_accum: u32
+    /// Per-hold initial delay countdown (steps) and repeat countdown for
+    /// [left, right, power up, power down]. A press changes the value by 1
+    /// immediately; holding waits HOLD_DELAY_STEPS, then repeats every AIM_HOLD_STEPS.
+    pub hold_delay: [u16; 4]
+    pub hold_repeat: [u8; 4]
     pub events: Vec<u64>
     pub event_head: u32
     pub impact_x: i32
@@ -281,7 +285,8 @@ pub fn Game.new(seed: u64) -> Game {
         move_anim: MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 },
         move_block: MOVE_BLOCK_NONE,
         hold: 0,
-        aim_accum: 0,
+        hold_delay: [0u16; 4],
+        hold_repeat: [0u8; 4],
         events: Vec.with_capacity<u64>(64),
         event_head: 0,
         impact_x: 0,
@@ -527,7 +532,8 @@ pub fn Game.fire(mut g: Game) -> bool {
     g.clear_combat()
     g.phase = .InFlight
     g.hold = 0
-    g.aim_accum = 0
+    g.hold_delay = [0u16; 4]
+    g.hold_repeat = [0u8; 4]
     g.shots_fired += 1
     g.emit3(EVENT_FIRED, g.turn.to_u32(), t.aim.to_u32(), (t.power.to_u32() & 0xFF) | (weapon.to_u32() << 8))
     // Cosmetic tank feedback (recoil, muzzle flash, launch particles); never read by rules.
@@ -678,18 +684,49 @@ priv fn Game.step_aiming(mut g: Game) {
             }
         }
     }
-    g.aim_accum += 1
-    if g.aim_accum >= dustfall.field.AIM_HOLD_STEPS {
-        g.aim_accum = 0
-        let t = g.tanks[ti]
-        // Left arrow swings the barrel toward the left of the screen (aim -> 180);
-        // right arrow swings it toward the right (aim -> 0), for both players.
-        if g.hold & HOLD_LEFT != 0 { t.aim = min_i32(180, t.aim + 1) }
-        if g.hold & HOLD_RIGHT != 0 { t.aim = max_i32(0, t.aim - 1) }
-        if g.hold & HOLD_UP != 0 { t.power = min_i32(100, t.power + 1) }
-        if g.hold & HOLD_DOWN != 0 { t.power = max_i32(0, t.power - 1) }
-        g.tanks[ti] = t
+    // Held aim/power buttons: after the initial 300 ms delay, repeat at the
+    // current speed (one step every AIM_HOLD_STEPS) until released.
+    let bits = [HOLD_LEFT, HOLD_RIGHT, HOLD_UP, HOLD_DOWN]
+    let i = 0u64
+    while i < 4 {
+        let bit = bits[i]
+        if g.hold & bit != 0 {
+            if g.hold_delay[i] > 0 {
+                g.hold_delay[i] -= 1
+                if g.hold_delay[i] == 0 {
+                    g.apply_hold_step(bit)
+                    g.hold_repeat[i] = dustfall.field.AIM_HOLD_STEPS.to_u8()
+                }
+            } else {
+                if g.hold_repeat[i] > 0 { g.hold_repeat[i] -= 1 }
+                if g.hold_repeat[i] == 0 {
+                    g.apply_hold_step(bit)
+                    g.hold_repeat[i] = dustfall.field.AIM_HOLD_STEPS.to_u8()
+                }
+            }
+        }
+        i += 1
     }
+}
+
+/// Applies one aim/power step for `bit` to the active tank. Left arrow swings
+/// the barrel toward the left of the screen (aim -> 180); right arrow toward
+/// the right (aim -> 0), for both players.
+priv fn Game.apply_hold_step(mut g: Game, bit: u32) {
+    let ti = g.turn.to_u64()
+    let t = g.tanks[ti]
+    if bit == HOLD_LEFT { t.aim = min_i32(180, t.aim + 1) }
+    else if bit == HOLD_RIGHT { t.aim = max_i32(0, t.aim - 1) }
+    else if bit == HOLD_UP { t.power = min_i32(100, t.power + 1) }
+    else if bit == HOLD_DOWN { t.power = max_i32(0, t.power - 1) }
+    g.tanks[ti] = t
+}
+
+priv fn hold_index(bit: u32) -> u64 {
+    if bit == HOLD_LEFT { 0 }
+    else if bit == HOLD_RIGHT { 1 }
+    else if bit == HOLD_UP { 2 }
+    else { 3 }
 }
 
 // ------------------------------------------------------------ combat step ----
@@ -2107,7 +2144,8 @@ priv fn Game.finish_shot(mut g: Game) {
     g.clear_combat()
     g.dirt.clear()
     g.hold = 0
-    g.aim_accum = 0
+    g.hold_delay = [0u16; 4]
+    g.hold_repeat = [0u8; 4]
     g.blast_steps = 0
     g.settle_stage = 0
     if g.mode == .Practice {
@@ -2227,7 +2265,8 @@ pub fn Game.load_scenario(mut g: Game, id: u32) -> bool {
     g.move_anim = MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 }
     g.move_block = MOVE_BLOCK_NONE
     g.hold = 0
-    g.aim_accum = 0
+    g.hold_delay = [0u16; 4]
+    g.hold_repeat = [0u8; 4]
     g.events.clear()
     g.event_head = 0
     g.impact_x = 0
@@ -2331,7 +2370,8 @@ priv fn Game.setup_range_impl(
     g.move_anim = MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 }
     g.move_block = MOVE_BLOCK_NONE
     g.hold = 0
-    g.aim_accum = 0
+    g.hold_delay = [0u16; 4]
+    g.hold_repeat = [0u8; 4]
     if clear_events {
         g.events.clear()
         g.event_head = 0
@@ -2423,7 +2463,8 @@ priv fn Game.rebuild(mut g: Game, seed: u64, mode: Mode, practice_weapon: u8) {
     g.move_anim = MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 }
     g.move_block = MOVE_BLOCK_NONE
     g.hold = 0
-    g.aim_accum = 0
+    g.hold_delay = [0u16; 4]
+    g.hold_repeat = [0u8; 4]
     g.impact_x = 0
     g.impact_y = 0
     g.crater_px = 0
@@ -2440,10 +2481,20 @@ priv fn Game.rebuild(mut g: Game, seed: u64, mode: Mode, practice_weapon: u8) {
 }
 
 priv fn Game.set_hold(mut g: Game, bit: u32, down: bool) {
+    let idx = hold_index(bit)
     if down {
-        g.hold |= bit
+        // Ignore repeated down events while already held (OS key repeat safe).
+        if g.hold & bit == 0 {
+            g.hold |= bit
+            g.hold_delay[idx] = dustfall.field.HOLD_DELAY_STEPS.to_u16()
+            g.hold_repeat[idx] = 0u8
+            // One tap changes the value by exactly 1 immediately.
+            g.apply_hold_step(bit)
+        }
     } else {
         g.hold &= ~bit
+        g.hold_delay[idx] = 0u16
+        g.hold_repeat[idx] = 0u8
     }
 }
 

@@ -28,8 +28,11 @@ pub const ANGLE_MAX: i32 = 180
 pub const POWER_MIN: i32 = 0
 pub const POWER_MAX: i32 = 100
 
-/// Steps between aim/power increments while a key is held (120 Hz / 2 = 60 units per second).
+/// Steps between aim/power repeats while a button/key is held after the initial
+/// delay (120 Hz / 2 = 60 units per second).
 pub const AIM_HOLD_STEPS: u32 = 2
+/// Initial hold delay before aim/power starts repeating (36 / 120 = 0.3 s).
+pub const HOLD_DELAY_STEPS: u32 = 36
 /// Blast settle time before aiming resumes (steps; 54 / 120 = 0.45 s).
 pub const BLAST_STEPS: u32 = 54
 /// Safety limit on shell flight time (steps; 20 s).

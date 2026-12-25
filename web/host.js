@@ -221,6 +221,7 @@ const KEY_ACTIONS = {
   KeyQ: 9, KeyE: 10, KeyZ: 11, KeyX: 12, KeyR: 13, KeyT: 14, KeyB: 15, KeyG: 16,
 };
 const held = new Set();
+const holdReleases = [];
 
 function fail(err) {
   el.error.textContent = 'Could not start Dustfall Duel:\n' + (err && err.message ? err.message : String(err));
@@ -417,6 +418,7 @@ function releaseHeld() {
   if (!ex) return;
   for (const action of held) sendInput(action, false);
   held.clear();
+  for (const release of holdReleases) release();
 }
 
 // Deck buttons: hold buttons send down/up on pointer press/release; move, fire,
@@ -445,6 +447,7 @@ function wireButtons() {
     btn.addEventListener('pointercancel', release);
     btn.addEventListener('lostpointercapture', release);
     btn.addEventListener('contextmenu', e => e.preventDefault());
+    holdReleases.push(release);
   }
   for (const btn of [...el.moveBtns, ...el.weaponBtns, ...el.toolBtns, el.demoAll, el.fireBtn]) {
     const action = Number(btn.dataset.action);
