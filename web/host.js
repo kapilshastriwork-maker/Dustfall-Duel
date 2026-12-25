@@ -33,6 +33,10 @@ const el = {
   weaponDot: $('weapon-dot'), weaponLeft: $('weapon-left'),
   weaponBtns: [$('weapon-prev'), $('weapon-next')],
   toolBtns: [$('target-left'), $('target-right'), $('test-pillar'), $('test-bury'), $('reset-map')],
+  demoAll: $('demo-all'),
+  resetMap: $('reset-map'),
+  settingsBtn: $('settings-btn'), settingsPanel: $('settings-panel'),
+  checkShake: $('set-shake'), checkFlashes: $('set-flashes'), checkParticles: $('set-particles'),
   hold: [...document.querySelectorAll('#deck .btn.hold')],
   moveBtns: [$('move-left'), $('move-right')],
   fireBtn: $('fire'),
@@ -62,8 +66,55 @@ function refreshPixelView() {
 
 const hud = {
   angle: -1, power: -1, phase: -1, turn: -1, volley: -1, wind: 999,
-  moves: [-1, -1], scores: [-1, -1], winner: -1, moving: false, barrelBlocked: false,
+  moves: [-1, -1], scores: [-1, -1], winner: -1, moving: false, barrelBlocked: false, demoActive: false,
 };
+
+// ------------------------------------------------------- visual settings -----
+const SETTINGS_KEY = 'dustfall-vfx-settings';
+const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+let reducedMotion = !!motionQuery.matches;
+const settings = { shake: !reducedMotion, flashes: !reducedMotion, reducedParticles: reducedMotion };
+let storedSettings = false;
+try {
+  const raw = localStorage.getItem(SETTINGS_KEY);
+  if (raw) {
+    const s = JSON.parse(raw);
+    if (typeof s.shake === 'boolean') settings.shake = s.shake;
+    if (typeof s.flashes === 'boolean') settings.flashes = s.flashes;
+    if (typeof s.reducedParticles === 'boolean') settings.reducedParticles = s.reducedParticles;
+    storedSettings = true;
+  }
+} catch {}
+// Respect reduced-motion: screen shake and slow motion stay off while it is preferred.
+if (reducedMotion) settings.shake = false;
+const fxStats = { shakeTriggers: 0, slowmoTriggers: 0, shakeFrames: 0 };
+let shakeUntil = 0, shakeMag = 0, slowUntil = 0;
+
+function vfxFlags() {
+  let f = 0;
+  if (settings.reducedParticles) f |= 1;
+  if (!settings.flashes) f |= 2;
+  return f;
+}
+
+function applyVfxSettings() {
+  if (reducedMotion) settings.shake = false;
+  if (ex && handle) ex.df_set_vfx(handle, vfxFlags());
+  if (el.checkShake) {
+    el.checkShake.checked = settings.shake;
+    el.checkShake.disabled = reducedMotion;
+  }
+  if (el.checkFlashes) el.checkFlashes.checked = settings.flashes;
+  if (el.checkParticles) el.checkParticles.checked = settings.reducedParticles;
+  if (!settings.shake || reducedMotion) {
+    canvas.style.transform = '';
+    shakeUntil = 0;
+  }
+}
+
+function saveVfxSettings() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); storedSettings = true; } catch {}
+}
 const wep = { weapon: -1, mode: -1, slot: -1, remaining: -1, controls: '' };
 const weaponCache = new Map();
 const decoder = new TextDecoder('utf-8');
@@ -98,7 +149,7 @@ function weaponInfo(id) {
 // Action codes shared with src/core/sim.blood and src/app/exports.blood.
 const KEY_ACTIONS = {
   ArrowLeft: 1, ArrowRight: 2, ArrowUp: 3, ArrowDown: 4, Space: 5, KeyA: 6, KeyD: 7,
-  KeyQ: 9, KeyE: 10, KeyZ: 11, KeyX: 12, KeyR: 13, KeyT: 14, KeyB: 15,
+  KeyQ: 9, KeyE: 10, KeyZ: 11, KeyX: 12, KeyR: 13, KeyT: 14, KeyB: 15, KeyG: 16,
 };
 const held = new Set();
 
@@ -124,6 +175,7 @@ function sendInput(action, down) {
 
 function rematch() {
   unlockAudio();
+  el.floaters.replaceChildren();
   sendInput(8, true);
 }
 
@@ -136,6 +188,7 @@ function setMode(mode) {
   // Force every mirrored HUD bit to re-render on the next frame.
   hud.phase = -1; hud.turn = -1; hud.volley = -1; hud.moving = -1;
   hud.barrelBlocked = false; el.barrelWarning.classList.remove('show');
+  hud.demoActive = false;
   hud.winner = -1; hud.angle = -1; hud.power = -1; hud.wind = 999;
   hud.scores = [-1, -1]; hud.moves = [-1, -1];
   wep.weapon = -1; wep.mode = -1; wep.slot = -1; wep.remaining = -1; wep.controls = '';
@@ -144,6 +197,11 @@ function setMode(mode) {
 
 function onKeyDown(e) {
   if (!ex) return;
+  if (e.code === 'Escape' && el.settingsPanel && !el.settingsPanel.hidden) {
+    el.settingsPanel.hidden = true;
+    el.settingsBtn.setAttribute('aria-expanded', 'false');
+    return;
+  }
   // On the results screen Space / Enter trigger the Rematch button.
   if (hud.phase === 3) {
     if (e.code === 'Space' || e.code === 'Enter') {
@@ -205,7 +263,7 @@ function wireButtons() {
     btn.addEventListener('lostpointercapture', release);
     btn.addEventListener('contextmenu', e => e.preventDefault());
   }
-  for (const btn of [...el.moveBtns, ...el.weaponBtns, ...el.toolBtns, el.fireBtn]) {
+  for (const btn of [...el.moveBtns, ...el.weaponBtns, ...el.toolBtns, el.demoAll, el.fireBtn]) {
     const action = Number(btn.dataset.action);
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
@@ -216,6 +274,14 @@ function wireButtons() {
   el.rematch.addEventListener('click', rematch);
   el.modeMatch.addEventListener('click', () => setMode(0));
   el.modePractice.addEventListener('click', () => setMode(1));
+  el.settingsBtn.addEventListener('click', () => {
+    const show = el.settingsPanel.hidden;
+    el.settingsPanel.hidden = !show;
+    el.settingsBtn.setAttribute('aria-expanded', show ? 'true' : 'false');
+  });
+  el.checkShake.addEventListener('change', () => { settings.shake = el.checkShake.checked && !reducedMotion; saveVfxSettings(); applyVfxSettings(); });
+  el.checkFlashes.addEventListener('change', () => { settings.flashes = el.checkFlashes.checked; saveVfxSettings(); applyVfxSettings(); });
+  el.checkParticles.addEventListener('change', () => { settings.reducedParticles = el.checkParticles.checked; saveVfxSettings(); applyVfxSettings(); });
 }
 
 // ------------------------------------------------------------------- HUD -----
@@ -223,7 +289,7 @@ function wireButtons() {
 let bannerTimer = 0;
 function showBanner(turn, volley, practice) {
   if (practice) {
-    el.banner.innerHTML = 'PRACTICE RANGE<span class="sub">TARGET Z / X · PILLAR T · BURY B · RESET R</span>';
+    el.banner.innerHTML = 'PRACTICE RANGE<span class="sub">TARGET Z/X · PILLAR T · BURY B · DEMO G · RESET R</span>';
     el.banner.classList.remove('p1', 'p2');
     el.banner.classList.add('practice', 'show');
   } else {
@@ -254,8 +320,24 @@ function handleEvent(ev) {
   const b = Number((ev >> 24n) & 0xFFFFn);
   const c = Number((ev >> 40n) & 0xFFFFn);
   audio.onEvent(code, a, b, c);
-  if (code === 4) addFloater(a, b, c);
-  else if (code === 5) showBanner(a, b, decodeWeapons(ex.df_weapons(handle)).mode === 1);
+  const nowMs = performance.now();
+  if (code === 2) {
+    // Screen shake from explosions (cosmetic, bounded, respects settings/reduced motion).
+    if (settings.shake && !reducedMotion) {
+      const info = weaponInfo(c);
+      const mag = Math.min(5, 1.5 + info.radius / 18);
+      shakeMag = Math.max(shakeMag, mag);
+      shakeUntil = Math.max(shakeUntil, nowMs + 230);
+      fxStats.shakeTriggers++;
+    }
+  } else if (code === 4) {
+    addFloater(a, b, c);
+    // Brief slow motion on a tank hit: playback speed only, never the simulation step.
+    if (!reducedMotion && b > 0) {
+      if (nowMs >= slowUntil) fxStats.slowmoTriggers++;
+      slowUntil = Math.max(slowUntil, nowMs + 260);
+    }
+  } else if (code === 5) showBanner(a, b, decodeWeapons(ex.df_weapons(handle)).mode === 1);
   else if (code === 3 && decodeWeapons(ex.df_weapons(handle)).mode === 1) showBanner(0, 0, true);
 }
 
@@ -272,6 +354,7 @@ function decodeHud(v) {
     winner: Number((v >> 59n) & 3n),
     moving: Number((v >> 61n) & 1n) === 1,
     barrelBlocked: Number((v >> 62n) & 1n) === 1,
+    demoActive: Number((v >> 63n) & 1n) === 1,
   };
 }
 
@@ -342,18 +425,25 @@ function updateHud() {
     el.phase.dataset.phase = String(h.phase);
     if (h.phase === 3) showResults(h); else hideResults();
   }
-  const controls = `${h.phase}|${h.moving}|${w.weapon >= 20}|${w.mode}`;
+  const controls = `${h.phase}|${h.moving}|${w.weapon >= 20}|${w.mode}|${h.demoActive}`;
   if (controls !== wep.controls) {
     wep.controls = controls;
     const canMode = h.phase === 0 || h.phase === 3;
     el.modeMatch.disabled = !canMode;
     el.modePractice.disabled = !canMode;
-    for (const b of el.hold) b.disabled = !aiming;
-    for (const b of el.moveBtns) b.disabled = !aiming;
-    for (const b of el.weaponBtns) b.disabled = !aiming || w.weapon >= 20;
-    for (const b of el.toolBtns) b.disabled = !aiming || !practice;
-    el.fireBtn.disabled = !aiming || w.weapon >= 20;
+    const demo = h.demoActive;
+    for (const b of el.hold) b.disabled = !aiming || demo;
+    for (const b of el.moveBtns) b.disabled = !aiming || demo;
+    for (const b of el.weaponBtns) b.disabled = !aiming || w.weapon >= 20 || demo;
+    for (const b of el.toolBtns) b.disabled = !aiming || !practice || demo;
+    // Reset map stays available during the demo (it cancels the demo).
+    el.resetMap.disabled = !(practice && h.phase === 0);
+    el.fireBtn.disabled = !aiming || w.weapon >= 20 || demo;
+    el.demoAll.disabled = !aiming || !practice || demo;
+    el.demoAll.textContent = demo ? 'DEMO RUNNING…' : 'DEMO ALL';
+    el.demoAll.classList.toggle('pressed', demo);
   }
+  if (h.demoActive !== hud.demoActive) hud.demoActive = h.demoActive;
   if (h.moving !== hud.moving) hud.moving = h.moving;
   if (h.turn !== hud.turn) {
     hud.turn = h.turn;
@@ -414,7 +504,9 @@ function frame(now) {
   let dtMs = now - last;
   last = now;
   if (dtMs > 100) dtMs = 100; // tab switch or long stall: do not fast-forward
-  acc += dtMs * 1e6;
+  // Slow motion only scales wall-clock playback speed; simulation steps stay fixed 120 Hz.
+  const slow = !reducedMotion && now < slowUntil;
+  acc += dtMs * 1e6 * (slow ? 0.35 : 1);
   let steps = Math.floor(acc / STEP_NS);
   if (steps > MAX_STEPS_PER_FRAME) { steps = MAX_STEPS_PER_FRAME; acc = 0; } else { acc -= steps * STEP_NS; }
   if (steps > 0) ex.df_step(handle, steps);
@@ -426,6 +518,18 @@ function frame(now) {
   if (written === BYTES) {
     refreshPixelView();
     ctx.putImageData(image, 0, 0);
+  }
+  // Screen shake: small bounded CSS transform of the canvas inside the clipped stage.
+  if (settings.shake && !reducedMotion && now < shakeUntil) {
+    const k = Math.max(0, (shakeUntil - now) / 230);
+    const mag = shakeMag * k;
+    const dx = Math.sin(now * 0.061) * mag;
+    const dy = Math.cos(now * 0.083) * mag;
+    canvas.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px) scale(1.03)`;
+    fxStats.shakeFrames++;
+  } else if (canvas.style.transform) {
+    canvas.style.transform = '';
+    if (now >= shakeUntil) shakeMag = 0;
   }
   updateHud();
 
@@ -458,7 +562,7 @@ async function boot() {
   handle = ex.df_new(seed);
   if (!handle) throw new Error('df_new failed');
   // Cosmetic VFX are off by default in the core; the host enables them per settings.
-  ex.df_set_vfx(handle, 0);
+  applyVfxSettings();
 
   ptr = ex.blood_alloc(BYTES, 16) >>> 0;
   if (!ptr) throw new Error('blood_alloc failed for the pixel buffer');
@@ -467,6 +571,20 @@ async function boot() {
   refreshPixelView();
 
   wireButtons();
+  applyVfxSettings();
+  if (motionQuery.addEventListener) {
+    motionQuery.addEventListener('change', ev => {
+      reducedMotion = !!ev.matches;
+      if (reducedMotion) {
+        settings.shake = false;
+        if (!storedSettings) { settings.flashes = false; settings.reducedParticles = true; }
+      } else if (!storedSettings) {
+        settings.flashes = true;
+        settings.reducedParticles = false;
+      }
+      applyVfxSettings();
+    });
+  }
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', releaseHeld);
@@ -485,6 +603,11 @@ async function boot() {
     weaponInfo,
     fps: () => fpsShown,
     audio: () => audio.debug(),
+    vfx: () => ({
+      flags: vfxFlags(), settings: { ...settings }, reducedMotion,
+      stats: { ...fxStats }, slowmoActive: performance.now() < slowUntil,
+      shakeActive: performance.now() < shakeUntil,
+    }),
   };
 
   requestAnimationFrame(frame);

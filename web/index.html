@@ -183,6 +183,21 @@
   #barrel-warning.show { display: block; }
   #barrel-warning small { display: block; margin-top: 0.25cqw; font-size: 0.78cqw; letter-spacing: 0.14em; color: #ffb0a3; text-align: center; }
 
+  .settings-btn { cursor: pointer; }
+  .settings-btn:hover { color: var(--text); border-color: rgba(255,255,255,0.3); }
+  #settings-panel {
+    position: absolute; top: 1.2cqw; right: 1.2cqw; z-index: 8; width: min(270px, 48cqw);
+    padding: 1.1cqw 1.3cqw; border-radius: 1cqw;
+    background: rgba(12, 10, 32, 0.96); border: 1px solid var(--line); color: var(--text);
+    font: 600 1cqw/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  #settings-panel[hidden] { display: none; }
+  #settings-panel h3 { margin: 0 0 0.5cqw; font-size: 0.95cqw; letter-spacing: 0.16em; color: var(--muted); }
+  #settings-panel label { display: flex; align-items: center; gap: 0.6cqw; cursor: pointer; padding: 0.15cqw 0; }
+  #settings-panel input { accent-color: var(--cyan); width: 1.1cqw; height: 1.1cqw; margin: 0; }
+  #settings-panel input:disabled + span { opacity: 0.5; }
+  .settings-note { margin-top: 0.55cqw; font-size: 0.8cqw; line-height: 1.4; color: var(--muted); font-weight: 500; }
+
   #toast {
     position: absolute; top: 1.4cqw; left: 50%; transform: translateX(-50%);
     padding: 0.55cqw 1.05cqw; border-radius: 99px;
@@ -308,6 +323,7 @@
       <span id="wind-value">0</span>
     </div>
     <span id="fps" class="chip">— FPS</span>
+    <button id="settings-btn" class="chip settings-btn" type="button" aria-expanded="false" aria-label="Visual settings">SETTINGS</button>
   </header>
 
   <div id="stage">
@@ -326,6 +342,13 @@
         </div>
         <button id="rematch" class="btn fire" type="button">REMATCH</button>
       </div>
+    </div>
+    <div id="settings-panel" hidden>
+      <h3>VISUAL SETTINGS</h3>
+      <label><input id="set-shake" type="checkbox" checked><span>Screen shake</span></label>
+      <label><input id="set-flashes" type="checkbox" checked><span>Flashes &amp; light</span></label>
+      <label><input id="set-particles" type="checkbox"><span>Reduced particles</span></label>
+      <div class="settings-note">Slow motion on hits and screen shake are off when your browser prefers reduced motion.</div>
     </div>
     <div id="toast">Click or press a key to enable sound</div>
     <div id="error" role="alert"></div>
@@ -380,6 +403,7 @@
         <button id="target-right" class="btn" type="button" data-action="12" aria-label="Move target right">TARGET ▶ <kbd>X</kbd></button>
         <button id="test-pillar" class="btn" type="button" data-action="14" aria-label="Raise test pillar"><kbd>T</kbd> PILLAR</button>
         <button id="test-bury" class="btn" type="button" data-action="15" aria-label="Bury shooter with a mound"><kbd>B</kbd> BURY</button>
+        <button id="demo-all" class="btn" type="button" data-action="16" aria-label="Demo all weapons"><kbd>G</kbd> DEMO ALL</button>
         <button id="reset-map" class="btn" type="button" data-action="13" aria-label="Reset map"><kbd>R</kbd> RESET MAP</button>
       </div>
     </div>

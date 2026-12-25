@@ -57,6 +57,9 @@ pub const INPUT_TARGET_RIGHT: u32 = 12
 pub const INPUT_RESET_MAP: u32 = 13
 pub const INPUT_TEST_PILLAR: u32 = 14
 pub const INPUT_TEST_BURY: u32 = 15
+pub const INPUT_DEMO: u32 = 16
+/// Steps between demo weapons in the practice "demo all weapons" run.
+const DEMO_GAP: u16 = 24
 
 /// Events emitted by the core. Each event is packed as
 /// `code | a << 8 | b << 24 | c << 40` (three 16-bit fields).
@@ -187,6 +190,10 @@ pub struct Game {
     pub damage: [u16; 2]
     /// Weapon id last fired by each tank (for muzzle flash colour).
     pub last_weapon: [u8; 2]
+    /// Practice-only "demo all weapons" automation (cosmetic showcase, no match rules).
+    pub demo_active: bool
+    pub demo_index: u8
+    pub demo_timer: u16
 }
 
 /// New match: random hilly map from `seed`, two tanks on blended pads, wind drawn
@@ -282,6 +289,9 @@ pub fn Game.new(seed: u64) -> Game {
         hit_flash: [0u8, 0u8],
         damage: [0u16, 0u16],
         last_weapon: [0u8, 0u8],
+        demo_active: false,
+        demo_index: 0,
+        demo_timer: 0,
     }
 }
 
@@ -293,6 +303,18 @@ pub fn Game.input(mut g: Game, action: u32, down: bool) -> bool {
         return false
     }
     if g.phase != .Aiming { return false }
+    if g.demo_active {
+        // While the practice demo is running only Reset map cancels it.
+        if action == INPUT_RESET_MAP && down {
+            g.demo_active = false
+            return g.reset_map()
+        }
+        return false
+    }
+    if action == INPUT_DEMO {
+        if down { return g.start_demo() }
+        return true
+    }
     if action == INPUT_LEFT { g.set_hold(HOLD_LEFT, down); return true }
     if action == INPUT_RIGHT { g.set_hold(HOLD_RIGHT, down); return true }
     if action == INPUT_POWER_UP { g.set_hold(HOLD_UP, down); return true }
@@ -557,7 +579,27 @@ priv fn Game.step_tank_fx(mut g: Game) {
     }
 }
 
+/// Practice only: starts a showcase run that fires every weapon 0..19 in turn on a
+/// clean flat range. Purely a practice feature; match rules are untouched.
+pub fn Game.start_demo(mut g: Game) -> bool {
+    if g.mode != .Practice || g.phase != .Aiming || g.move_anim.active || g.demo_active { return false }
+    let _ = g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    g.demo_active = true
+    g.demo_index = 0
+    g.demo_timer = DEMO_GAP
+    true
+}
+
 priv fn Game.step_aiming(mut g: Game) {
+    if g.demo_active {
+        if g.demo_timer > 0 {
+            g.demo_timer -= 1
+            if g.demo_timer == 0 {
+                let _ = g.fire()
+            }
+        }
+        return
+    }
     let ti = g.turn.to_u64()
     if g.move_anim.active {
         g.move_anim.step += 1
@@ -1930,6 +1972,23 @@ priv fn Game.finish_shot(mut g: Game) {
     g.blast_steps = 0
     g.settle_stage = 0
     if g.mode == .Practice {
+        if g.demo_active {
+            g.demo_index += 1
+            if g.demo_index >= 20 {
+                g.demo_active = false
+                g.phase = .Aiming
+                g.turn = 0
+                return
+            }
+            let w = g.demo_index
+            let _ = g.setup_range_impl(w, 200, 800, 45, 60, 0, 450, false)
+            g.demo_active = true
+            g.demo_index = w
+            g.demo_timer = DEMO_GAP
+            g.phase = .Aiming
+            g.turn = 0
+            return
+        }
         g.phase = .Aiming
         g.turn = 0
         return
@@ -2041,6 +2100,9 @@ pub fn Game.load_scenario(mut g: Game, id: u32) -> bool {
     g.hit_flash = [0u8, 0u8]
     g.damage = [0u16, 0u16]
     g.last_weapon = [0u8, 0u8]
+    g.demo_active = false
+    g.demo_index = 0
+    g.demo_timer = 0
     if id == 0 || id == 2 || id == 3 {
         g.terrain = dustfall.terrain.Terrain.flat(450)
         g.tanks = [
@@ -2094,6 +2156,13 @@ pub fn Game.load_scenario(mut g: Game, id: u32) -> bool {
 pub fn Game.setup_range(
     mut g: Game, weapon: u8, p1x: i32, p2x: i32, aim: i32, power: i32, wind: i32, ground_y: i32,
 ) -> bool {
+    g.setup_range_impl(weapon, p1x, p2x, aim, power, wind, ground_y, true)
+}
+
+priv fn Game.setup_range_impl(
+    mut g: Game, weapon: u8, p1x: i32, p2x: i32, aim: i32, power: i32, wind: i32, ground_y: i32,
+    clear_events: bool,
+) -> bool {
     if weapon >= 20 || ground_y < 100 || ground_y > 590 { return false }
     g.particles.clear()
     g.clear_combat()
@@ -2122,8 +2191,10 @@ pub fn Game.setup_range(
     g.move_anim = MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 }
     g.hold = 0
     g.aim_accum = 0
-    g.events.clear()
-    g.event_head = 0
+    if clear_events {
+        g.events.clear()
+        g.event_head = 0
+    }
     g.impact_x = 0
     g.impact_y = 0
     g.crater_px = 0
@@ -2134,6 +2205,9 @@ pub fn Game.setup_range(
     g.hit_flash = [0u8, 0u8]
     g.damage = [0u16, 0u16]
     g.last_weapon = [0u8, 0u8]
+    g.demo_active = false
+    g.demo_index = 0
+    g.demo_timer = 0
     g.terrain = dustfall.terrain.Terrain.flat(ground_y)
     let ax = clamp_i32(p1x, dustfall.tank.HALF_WIDTH, W - 1 - dustfall.tank.HALF_WIDTH)
     let bx = clamp_i32(p2x, dustfall.tank.HALF_WIDTH, W - 1 - dustfall.tank.HALF_WIDTH)
@@ -2218,6 +2292,9 @@ priv fn Game.rebuild(mut g: Game, seed: u64, mode: Mode, practice_weapon: u8) {
     g.hit_flash = [0u8, 0u8]
     g.damage = [0u16, 0u16]
     g.last_weapon = [0u8, 0u8]
+    g.demo_active = false
+    g.demo_index = 0
+    g.demo_timer = 0
 }
 
 priv fn Game.set_hold(mut g: Game, bit: u32, down: bool) {

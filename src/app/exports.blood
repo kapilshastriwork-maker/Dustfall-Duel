@@ -69,6 +69,7 @@ pub fn df_pop_event(handle: u64) -> u64 {
 ///   bits 59..60 winner (0 none, 1 P1, 2 P2, 3 draw)
 ///   bit  61     tank slide animation running
 ///   bit  62     barrel blocked (current aim would explode at the barrel)
+///   bit  63     practice "demo all weapons" running
 @export("df_hud")
 pub fn df_hud(handle: u64) -> u64 {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u64 }
@@ -94,6 +95,7 @@ pub fn df_hud(handle: u64) -> u64 {
     v |= (g.winner.to_u64() & 3) << 59
     v |= (if g.move_anim.active { 1u64 } else { 0u64 }) << 61
     v |= (if g.barrel_blocked() { 1u64 } else { 0u64 }) << 62
+    v |= (if g.demo_active { 1u64 } else { 0u64 }) << 63
     v
 }
 

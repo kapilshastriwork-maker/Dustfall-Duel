@@ -1,0 +1,57 @@
+﻿namespace dustfall.tests.demo
+
+priv fn count_code(events: Vec<u64>, code: u32) -> u32 {
+    let n: u32 = 0
+    for e in events {
+        if dustfall.sim.event_code(e) == code { n += 1 }
+    }
+    n
+}
+
+test "demo: practice demo all weapons starts, fires and advances to the next weapon" {
+    let g = dustfall.sim.Game.new(1)
+    g.vfx_flags = 7
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    assert g.input(dustfall.sim.INPUT_DEMO, true)
+    assert g.demo_active && g.demo_index == 0 && g.demo_timer == 24
+    assert g.mode == .Practice && g.phase == .Aiming
+    // Normal inputs are ignored while the demo is running.
+    assert !g.input(dustfall.sim.INPUT_RIGHT, true)
+    assert g.tanks[0].aim == 45
+    // Advance through the first demo shot (gap + Thumper flight/settle).
+    let n: u32 = 0
+    while g.demo_active && g.demo_index == 0 && n < 400 {
+        g.step()
+        n += 1
+    }
+    assert n > 24 && n < 600
+    assert g.demo_active && g.demo_index == 1
+    assert g.practice_weapon == dustfall.weapons.W_BIG_ANVIL
+    assert g.demo_timer == 24 && g.phase == .Aiming && g.turn == 0
+    // Events from the demo shot were not lost when the next range was prepared.
+    let ev: Vec<u64> = []
+    while true {
+        let e = g.pop_event()
+        if e == 0 { break }
+        ev.push(e)
+    }
+    assert count_code(ev, dustfall.sim.EVENT_FIRED) == 1
+    assert count_code(ev, dustfall.sim.EVENT_EXPLODED) == 1
+}
+
+test "demo: reset map cancels the demo and demo is practice-only" {
+    let g = dustfall.sim.Game.new(1)
+    g.vfx_flags = 7
+    assert g.setup_range(dustfall.weapons.W_THUMPER, 200, 800, 45, 60, 0, 450)
+    assert g.input(dustfall.sim.INPUT_DEMO, true)
+    assert g.demo_active
+    assert g.input(dustfall.sim.INPUT_RESET_MAP, true)
+    assert !g.demo_active && g.phase == .Aiming && g.mode == .Practice
+}
+
+test "demo: demo is practice-only" {
+    let g = dustfall.sim.Game.new(1)
+    assert g.load_scenario(0)
+    assert !g.input(dustfall.sim.INPUT_DEMO, true)
+    assert !g.demo_active && g.mode == .Match
+}

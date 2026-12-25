@@ -1,14 +1,16 @@
 # Dustfall Duel
 
 An original turn-based artillery game written in [Blood](https://github.com/anomalyco/blood),
-compiled to WebAssembly and played in the browser. **Phase 3 (Weapons) is
-complete**: all 20 weapons are implemented and live — Batch A (Thumper, Big
-Anvil, Pinpoint, Trident, Hailstorm, Lantern Rain, Skipjack, Tumbler), Batch B
-terrain (Mole, Scoop, Mudslinger, Spire) and Batch C energy/control/special
-(Cinder Flow, Sky Lance, Arc Coil, Seeker, Shove, Vortex, Echo, Meteor Call).
-There are no preview weapons or labels left.
+compiled to WebAssembly and played in the browser. **Phases 3 (Weapons) and 4
+(VFX) are complete**: all 20 weapons are live, and every weapon has its own
+cosmetic launch, trail, flash and impact effects (pooled particles, shockwave
+rings, scorch marks, ground light tint, twinkling stars, parallax ridges,
+wind-driven dust, tank recoil/muzzle/hit flash/damage smoke, screen shake and
+brief slow motion on hits).
 
 ![Dustfall Duel — match](docs/screenshots/phase3-start.png)
+
+![Dustfall Duel — several weapon effects at once](docs/screenshots/phase4-stress.png)
 
 ## Play
 
@@ -23,8 +25,11 @@ opens the browser (use `--no-open` or `--port N` if needed). Requires Blood
 **Controls (keyboard):** `←` `→` aim (0–180°), `↑` `↓` power (0–100),
 `A` `D` move (4 moves per player, 24 px each), `Q` `E` previous/next weapon,
 `Space` fire. In **Practice** mode: `Z` `X` move the target, `T` raises a test
-pillar between the tanks, `B` buries the shooter under a mound, `R` resets the
-map. On the results screen `Space`/`Enter` or the Rematch button starts a new
+pillar between the tanks, `B` buries the shooter under a mound, `G` starts
+**Demo all weapons** (fires all 20 in turn), `R` resets the map. The
+**SETTINGS** button toggles screen shake, flashes & light and reduced
+particles; the browser's reduced-motion preference turns shake/slow motion off
+and defaults to calmer effects. On the results screen `Space`/`Enter` or the Rematch button starts a new
 match. The control deck below the field has mouse and touch buttons for
 everything, plus a MATCH / PRACTICE toggle. Click or press a key once to
 enable sound.
@@ -115,9 +120,9 @@ scripted 10-volley match.
 $env:Path = "$env:LOCALAPPDATA\Programs\Blood\bin;$env:Path"
 blood check
 blood lint
-blood test --engine vm        # 116 tests
-node tools/wasm-check.mjs     # Wasm parity: scenarios, all 20 weapons, edge rules, practice/deal, full matches, render
-node tools/play-test.mjs      # headless Chrome: practice tools, all 20 weapons, full match, results, Rematch, FPS
+blood test --engine vm        # 123 tests
+node tools/wasm-check.mjs     # Wasm parity: scenarios, all 20 weapons, VFX toolkit, demo, full matches, render stress
+node tools/play-test.mjs      # headless Chrome: practice/demo, settings, VFX stress FPS, full match, results, Rematch
 ```
 
 ## Docs
@@ -133,7 +138,10 @@ node tools/play-test.mjs      # headless Chrome: practice tools, all 20 weapons,
 - Native Windows builds/tests are unavailable on this machine (missing Windows
   SDK); the project targets the browser Wasm build and runs tests on the VM
   engine plus Node Wasm checks.
-- Detailed weapon VFX, draft, AI, menu and settings are Phases 4–6 (current
-  effect visuals are functional flat columns/rings/arcs/sparks).
+- Audio is the next phase (current Web Audio synth already has per-weapon
+  recipes, generic launch/explosion/dirt/chime/fanfare, but no flight whistle,
+  music loop or mixer yet); draft, AI, menu and settings are Phases 6–7.
+- VFX are cosmetic only: the same seed and inputs give the same terrain,
+  scores and winner with effects on, reduced or off.
 - If a tank's whole column is blasted to the bottom of the field, it comes to
   rest on the bottom edge (row 599) instead of falling out of the world.

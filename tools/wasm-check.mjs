@@ -670,6 +670,27 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   e.df_free(h);
 }
 
+// 12e. Practice "Demo all weapons" plays every weapon 0..19 in turn and returns to Aiming.
+{
+  const h = e.df_new(1234n);
+  e.df_set_vfx(h, 0);
+  e.df_set_mode(h, 1);
+  const started = e.df_input(h, 16, true);
+  const active0 = ((e.df_hud(h) >> 63n) & 1n) === 1n;
+  const fired = [];
+  let n = 0, seenOff = false;
+  while (n < 30000) {
+    e.df_step(h, 1);
+    n++;
+    const ev = drain(h);
+    for (const x of ev) if (x.code === 1) fired.push((x.c >> 8) & 0xFF);
+    if (((e.df_hud(h) >> 63n) & 1n) === 0n) { seenOff = true; break; }
+  }
+  const hud = hudOf(h), dbg = debugOf(h);
+  check('practice Demo all weapons plays all 20 weapons 0..19 in turn and returns to Aiming', started && active0 && seenOff && fired.length === 20 && fired.every((w, i) => w === i) && hud.phase === 0 && hud.turn === 0 && dbg.proj === 0 && dbg.fx === 0, `fired ${fired.length} (${fired.join(',')}), ${n} steps`);
+  e.df_free(h);
+}
+
 // 13. Renderer: full RGBA frame, sky pixel, blast frame, timing.
 {
   const h = e.df_new(1234n);
@@ -695,6 +716,35 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   for (let i = 0; i < N; i++) e.df_render(h, ptr, FRAME_BYTES);
   const ms = (performance.now() - t0) / N;
   check('df_render stays well inside a 60 fps frame budget', ms < 16.7, `${ms.toFixed(2)} ms/frame in Node`);
+  e.blood_free(ptr, FRAME_BYTES);
+  e.df_free(h);
+}
+
+// 14. Renderer stress: several large weapon effects active at once (worst frame time).
+{
+  const h = e.df_new(7n);
+  e.df_set_vfx(h, 0);
+  e.df_test_setup(h, 0, 200, 800, 45, 60, 0);
+  e.df_test_impact(h, 19, 600, 450); // Meteor mark + strike
+  e.df_test_impact(h, 1, 480, 450);  // Big Anvil blast
+  e.df_test_impact(h, 13, 660, 450); // Sky Lance column
+  e.df_test_impact(h, 17, 560, 450); // Vortex
+  e.df_test_impact(h, 12, 420, 450); // Cinder droplets
+  e.df_test_impact(h, 18, 720, 450); // Echo
+  advance(h, 20);
+  const v = vfxOf(h);
+  const ptr = e.blood_alloc(FRAME_BYTES, 16) >>> 0;
+  let worst = 0, total = 0;
+  const N = 30;
+  for (let i = 0; i < N; i++) {
+    const t0 = performance.now();
+    e.df_render(h, ptr, FRAME_BYTES);
+    const ms = performance.now() - t0;
+    total += ms;
+    if (ms > worst) worst = ms;
+  }
+  check('df_render stress: several large effects at once stays under 16.7 ms worst frame (Node)', worst < 16.7 && v.particles > 0 && v.rings > 0 && v.scorch >= 1,
+    `avg ${(total / N).toFixed(2)} ms, worst ${worst.toFixed(2)} ms, ${v.particles} particles, ${v.rings} rings, ${v.scorch} scorch`);
   e.blood_free(ptr, FRAME_BYTES);
   e.df_free(h);
 }

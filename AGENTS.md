@@ -1,13 +1,13 @@
 # AGENTS.md — Dustfall Duel
 
 Original turn-based artillery game in the Blood language. Read `docs/PLAN.md`
-first. **Phase 3 (Weapons) is complete — all 20 weapons are implemented and
-live: framework, practice range with test tools, match dealing/selection,
-Batch A (Thumper, Big Anvil, Pinpoint, Trident, Hailstorm, Lantern Rain,
-Skipjack, Tumbler), Batch B terrain (Mole, Scoop, Mudslinger, Spire) and
-Batch C energy/control/special (Cinder Flow, Sky Lance, Arc Coil, Seeker,
-Shove, Vortex, Echo, Meteor Call). Phase 4 (detailed VFX) is next — do not
-start it without being asked.** There are no preview weapons or labels left.
+first. **Phase 3 (Weapons) and Phase 4 (VFX) are complete: all 20 weapons are
+live, and the cosmetic VFX toolkit (pooled particles, shockwave rings, scorch
+marks, ground light tint, per-weapon launch/trail/impact, twinkling sky,
+parallax ridges, wind dust, tank recoil/muzzle/hit/damage smoke, settings
+toggles, reduced-motion support, screen shake, slow motion on hits, practice
+"demo all weapons"). Phase 5 (Audio) is next — do not start it without being
+asked.** VFX never affect rules, scoring, wind, RNG or match results.
 Commit after each working step and run `blood check` after every change.
 
 ## Toolchain (pinned)
@@ -190,9 +190,11 @@ Before calling a change done: `blood check`, `blood lint`,
     unlimited moves (`PRACTICE_MOVES = 99`, shown as ∞), target tank movable
     Z/X (24 px, clamped to field), R resets the map (fresh terrain, keeps
     weapon, clears scores), plus practice-only test tools: T Pillar (raises a
-    Spire-sized pillar between the tanks) and B Bury (drops a Mudslinger-sized
-    mound over the shooter) so the Batch B edge cases can be tried directly.
-    Match: each player is dealt 10 distinct random
+    Spire-sized pillar between the tanks), B Bury (drops a Mudslinger-sized
+    mound over the shooter) and G Demo all weapons (fires weapons 0..19 in turn
+    on a clean flat range with a 24-step gap, cancels on Reset map / mode
+    switch; HUD bit 63 shows the demo running). Match: each player is dealt 10
+    distinct random
     weapons (Fisher-Yates on the 20 ids after the volley-1 wind draw: P1 gets
     the first 10, P2 the last 10); each used once, auto-advance to the next
     unused slot, Q/E cycles only unused slots. Rematch deals fresh weapons.
@@ -217,16 +219,40 @@ Before calling a change done: `blood check`, `blood lint`,
   `EVENT_MATCH_END = 7` (a winner 1/2/3, b score0, c score1).
   Helpers: `sim.event_code/a/b/c`. Audio and DOM effects (floating score,
   banner, results, weapon card) only react to these and HUD/weapon packs.
-- **Presentation:** `src/app/render.blood` writes 960x600 RGBA pixels straight
-  into Wasm memory: sky, stars, ridges (clipped at the terrain surface),
-  world-space soil strata (keyed by absolute row, never by depth below the
-  surface), rim highlight, falling dirt, tanks with an active-turn chevron,
-  projectile trails/shell glow (weapon colour), top-edge markers while any
-  projectile is above the field, blast flash/shockwave and additive sparks
-  tinted from the weapon palette (`src/core/palette.blood`). The host blits
-  with `putImageData`; the HUD, control deck, weapon card, banner, floating
-  scores and results are DOM outside or over the canvas (the deck sits below
-  the field and never covers terrain).
+- **Presentation & VFX (cosmetic only):** `src/app/render.blood` writes
+  960x600 RGBA pixels straight into Wasm memory. Phase 4 VFX:
+  - `src/core/vfx.blood` holds pooled cosmetic particles (glow, ember, smoke,
+    soil debris; `Vec` capped at 384), 16 rings (shock/dust/vortex/echo), 24
+    persistent scorch marks, and its own cosmetic `rng` seeded from the game
+    seed. It is advanced in `Game.step` and never read by any rule; the rules
+    RNG stream is untouched, so effects on/off/reduced give identical terrain,
+    scores, winner and steps (tested VM + Wasm full match). Cosmetic tank
+    timers (`recoil`, `muzzle_flash`, `hit_flash`, `damage`, `last_weapon`) are
+    likewise presentation-only.
+  - Per-weapon launch (`vfx.launch` + `weapon_launch`), trail/shell styles,
+    flash styles and impact (`vfx.impact` + `weapon_impact`) for all 20
+    weapons; priority visuals: Sky Lance warning column + vertical beam, Arc
+    Coil jagged bolts + chain arcs, Vortex spiral/rings + inward debris,
+    Meteor Call mark + incoming streak + radial streaks, Cinder Flow flame
+    droplets/trail/scorch.
+  - Renderer: twinkling stars, slowly drifting parallax ridges, wind-driven
+    dust streaks showing wind direction, tank recoil/muzzle flash/hit flash/
+    damage smoke, scorch decals on solid ground, blast light tinting nearby
+    ground, additive VFX particles/smoke/debris, existing flashes/sparks.
+  - Settings flags in `Game.vfx_flags` (`FLAG_REDUCED=1`, `FLAG_NO_FLASHES=2`,
+    `FLAG_OFF=4`; set via `df_set_vfx`; core defaults to `FLAG_OFF`, host
+    enables per settings). `FLAG_OFF` skips spawning and drawing cosmetic VFX;
+    reduced halves counts and skips extra layers; flashes off skips flash
+    cores/rings/ground light and muzzle/hit flash. Host toggles: screen shake,
+    flashes & light, reduced particles; reduced-motion preference forces shake
+    and slow motion off and defaults flashes off/reduced particles on.
+  - Host-only: screen shake (bounded CSS canvas transform, max 5 px, 230 ms),
+    slow motion on TankHit (260 ms at 0.35x wall-clock playback; only scales
+    the step accumulator, `df_step` still advances whole fixed 120 Hz steps),
+    settings persisted in localStorage. No full-screen flashes.
+  The host blits with `putImageData`; the HUD, control deck, weapon card,
+  banner, floating scores, settings panel and results are DOM outside or over
+  the canvas (the deck sits below the field and never covers terrain).
 - **Wasm ABI** (`src/app/exports.blood`): every export is `df_*`; a match lives
   behind an opaque `u64` handle (`df_new(seed)`, `df_free(handle)`); state is
   borrowed with `std.hot.try_box_take` and restored with
@@ -235,14 +261,15 @@ Before calling a change done: `blood check`, `blood lint`,
     down, 5 fire, 6 move left, 7 move right, 8 rematch, 9 weapon prev (Q),
     10 weapon next (E), 11 target left (Z, practice), 12 target right (X,
     practice), 13 reset map (R, practice), 14 test pillar (T, practice),
-    15 test bury (B, practice).
+    15 test bury (B, practice), 16 demo all weapons (G, practice).
   - `df_pop_event(handle) -> u64` packed event (0 = empty).
   - `df_hud(handle) -> u64`: angle 0..7, power 8..15, phase 16..18 (0 Aiming,
     1 InFlight, 2 Settling, 3 Results), turn bit 19, volley 20..23, wind+64
     24..30 (wind -40..40), moves left P1 31..33, P2 34..36, score P1 37..47,
     score P2 48..58, winner 59..60 (0 none, 1 P1, 2 P2, 3 draw), moving bit 61,
     barrel blocked bit 62 (`Game.barrel_blocked()`: current aim crosses solid
-    dirt before the muzzle; the host shows a "BARREL BLOCKED" warning).
+    dirt before the muzzle; the host shows a "BARREL BLOCKED" warning), demo
+    running bit 63 (practice demo all weapons).
   - `df_weapons(handle) -> u64`: weapon id 0..4 (31 = none), mode bit 5 (0 match,
     1 practice), selected slot 6..9, unused slot masks P1 10..19 / P2 20..29,
     weapons remaining for the active player 30..34 (20 in practice).
@@ -254,6 +281,10 @@ Before calling a change done: `blood check`, `blood lint`,
   - `df_debug(handle) -> u64`: phase 0..2, impact x 3..12, impact y 13..22,
     crater px 23..38, last shot exploded bit 39, active projectiles 40..44,
     active effects 45..49, falling dirt cells 50..61 (clamped 12 bits).
+  - `df_set_vfx(handle, flags)` sets cosmetic VFX flags (1 reduced particles,
+    2 flashes off, 4 VFX off); `df_vfx_debug(handle) -> u64` packs particle
+    count 0..15, rings 16..23, scorch 24..31, flags 32..39, recoil P1 40..43,
+    muzzle flash P1 44..47, hit flash P1 48..51, hit flash P2 52..55.
   - Test-only: `df_test_scenario(handle, id)` (ids 0..6), `df_test_setup`,
     `df_test_tank`, `df_test_fill`, `df_test_impact(handle, weapon, x, y)`,
     `df_debug_solid`, `df_terrain_hash`.
@@ -280,13 +311,14 @@ src/core/ballistics.blood  fixed-point shell, wind, swept collision (<= 1/4 px s
 src/core/scoring.blood     hitbox distance, linear blast points (weapon max/radius), match outcome
 src/core/settle.blood      falling dirt: support check near crater, DirtCell simulation (appends for multi-blast; step_dirt_tanks avoids tank bodies)
 src/core/fx.blood          deterministic palette-tinted spark bursts (i32 Q16.16, single-pass step, append bursts)
+src/core/vfx.blood         cosmetic VFX pools (particles/rings/scorch, own RNG, flags, per-weapon launch/impact)
 src/core/palette.blood     shared neon palette (20 weapon colours + warm white)
 src/core/projectile.blood  Projectile (<=64 B), Trail, Effect, Flash structs and pools constants
 src/weapons/weapons.blood  20-weapon data table: stats, behaviour tags, names, descriptions
 src/core/sim.blood         Game state, modes, loadouts, selection, projectiles, effects, behaviours, blasts, settle, rematch, events
 src/app/render.blood       RGBA software renderer (sky, ridges, strata, dirt, tanks, trails/shells, fx, edge markers)
 src/app/exports.blood      df_* Wasm exports
-tests/*_tests.blood        VM tests (rng, terrain, ballistics, scoring, settle, sim, match, weapons, terrain_weapons, energy_weapons)
+tests/*_tests.blood        VM tests (rng, terrain, ballistics, scoring, settle, sim, match, weapons, terrain_weapons, energy_weapons, vfx, demo)
 web/index.html, host.js, audio.js   thin browser host, weapon card + mode toggle, Web Audio synth per weapon (no assets)
 web/dustfall.wasm          build output (gitignored)
 tools/build.mjs            blood build wrapper
@@ -297,12 +329,26 @@ docs/                      PLAN.md, capability.md, blood-version.md, blood-issue
 experiments/capability/    Phase 1 capability probes (separate packages, not part of game)
 ```
 
-### Where things go next (Phase 4+, not yet built)
+### Where things go next (Phase 5+, not yet built)
 
-- Detailed VFX are Phase 4 (current effects are functional flat shapes/rings/
-  arcs/sparks, no sprite sheets or particles per weapon yet).
+- Phase 5 Audio: flight whistle, richer per-weapon layers, music loop, mixer,
+  mute/volume controls (current Web Audio synth has 20 per-weapon recipes and
+  generic launch/explosion/dirt/chime/fanfare).
 - No draft, AI or menu yet (Phases 6+).
 - Tests go in `tests/<area>_tests.blood` with `namespace dustfall.tests.<area>`.
+
+## Test coverage map (Phase 4 VFX DONE WHEN)
+
+| Requirement | VM tests (`blood test --engine vm`) | Wasm / browser (`wasm-check.mjs`, `play-test.mjs`) |
+|---|---|---|
+| Shared toolkit: pooled particles, rings, scorch, light tint, tank feedback | `vfx: launch, impact and hit spawn pooled cosmetic effects`, `vfx: cosmetic state stays bounded and is cleared on a new match` | `VFX toolkit: launch sets recoil/muzzle ...`, `df_render` frames + Node stress render worst frame 8.08 ms |
+| Each of 20 weapons distinct launch/trail/impact | `vfx: all 20 weapons have distinct launch and impact signatures` (impact >=16 distinct, launch >=14 distinct) | `every one of the 20 weapon impacts spawns particles, rings and scorch`, priority screenshots (Sky Lance, Meteor, Cinder, Vortex, stress) |
+| Same seed/inputs -> same terrain/scores with effects on/off | `vfx: effects on/off give identical terrain and scores` | full 20-weapon match seed 777 run flags 0 / 7 / 1: identical scores, winner, steps, terrain hash; Big Anvil on/off/reduced parity |
+| Practice "demo all weapons" button | `demo: practice demo all weapons starts, fires and advances...`, `demo: reset map cancels...`, `demo: demo is practice-only` | Wasm demo fires 0..19 in turn (5363 steps) returns to Aiming; play-test button starts, plays 20/20 sounds, returns to Aiming, screenshot `phase4-demo.png` |
+| Sky, wind dust, tank recoil/muzzle/hit/damage smoke | renderer checks (no direct VM) | Node render frame/timing; play-test screenshots (`phase3-start.png` wind dust/twinkle/parallax, `phase4-stress.png`, tank hit/smoke) |
+| Settings toggles + reduced motion + slow motion/shake | — (host DOM) | play-test: settings panel, flags 1/2 toggles, shake toggle off prevents triggers, shake+slowmo triggers on hits, reduced-motion emulation defaults (shake off/disabled, flashes off, reduced particles on, flags 3) |
+| 60 fps with several large effects; worst frame times | — | play-test stress (Meteor+Anvil+Sky+Vortex+Cinder+Echo): avg ~107 fps, p95 14 ms, worst frame ~21 ms (1/194 frames >20 ms); Node render stress avg 2.93 ms, worst 8.08 ms; start 144 fps / worst 8.4 ms |
+| No rapid full-screen flashing | local flashes/light only, no full-screen overlays | flashes toggle + reduced-motion defaults; local ground tint alpha capped |
 
 ## Test coverage map (Phase 3 Batch C DONE WHEN)
 
