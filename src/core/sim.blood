@@ -619,8 +619,10 @@ priv fn Game.step_aiming(mut g: Game) {
     if g.aim_accum >= dustfall.field.AIM_HOLD_STEPS {
         g.aim_accum = 0
         let t = g.tanks[ti]
-        if g.hold & HOLD_LEFT != 0 { t.aim = max_i32(0, t.aim - 1) }
-        if g.hold & HOLD_RIGHT != 0 { t.aim = min_i32(180, t.aim + 1) }
+        // Left arrow swings the barrel toward the left of the screen (aim -> 180);
+        // right arrow swings it toward the right (aim -> 0), for both players.
+        if g.hold & HOLD_LEFT != 0 { t.aim = min_i32(180, t.aim + 1) }
+        if g.hold & HOLD_RIGHT != 0 { t.aim = max_i32(0, t.aim - 1) }
         if g.hold & HOLD_UP != 0 { t.power = min_i32(100, t.power + 1) }
         if g.hold & HOLD_DOWN != 0 { t.power = max_i32(0, t.power - 1) }
         g.tanks[ti] = t

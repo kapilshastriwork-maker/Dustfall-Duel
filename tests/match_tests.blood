@@ -61,6 +61,30 @@ test "match: turn order alternates and volleys advance" {
     assert turns == 2
 }
 
+test "match: Left arrow swings toward screen left and Right toward screen right for both players" {
+    let g = dustfall.sim.Game.new(7)
+    assert g.load_scenario(0)
+    // Player 1: Left -> 180 (screen left), Right -> 0 (screen right).
+    assert g.input(dustfall.sim.INPUT_LEFT, true)
+    for _ in 0..400 { g.step() }
+    assert g.tanks[0].aim == 180
+    let _ = g.input(dustfall.sim.INPUT_LEFT, false)
+    assert g.input(dustfall.sim.INPUT_RIGHT, true)
+    for _ in 0..400 { g.step() }
+    assert g.tanks[0].aim == 0
+    let _ = g.input(dustfall.sim.INPUT_RIGHT, false)
+    // Player 2: same screen directions.
+    g.turn = 1
+    assert g.input(dustfall.sim.INPUT_LEFT, true)
+    for _ in 0..400 { g.step() }
+    assert g.tanks[1].aim == 180
+    let _ = g.input(dustfall.sim.INPUT_LEFT, false)
+    assert g.input(dustfall.sim.INPUT_RIGHT, true)
+    for _ in 0..400 { g.step() }
+    assert g.tanks[1].aim == 0
+    let _ = g.input(dustfall.sim.INPUT_RIGHT, false)
+}
+
 test "match: each tank keeps its own angle and power across turns" {
     let g = dustfall.sim.Game.new(2024)
     assert g.load_scenario(0)
@@ -72,12 +96,12 @@ test "match: each tank keeps its own angle and power across turns" {
     assert g.turn == 1
     assert g.tanks[0].aim == 45 && g.tanks[0].power == 60
     assert g.tanks[1].aim == 135 && g.tanks[1].power == 70
-    // Player 2 changes to 140 / 80, shoots, and keeps those values for the next volley.
-    let _ = g.input(dustfall.sim.INPUT_RIGHT, true)
+    // Player 2 changes to 140 / 80 (Left swings toward 180), shoots, and keeps those values.
+    let _ = g.input(dustfall.sim.INPUT_LEFT, true)
     for _ in 0..10 {
         g.step()
     }
-    let _ = g.input(dustfall.sim.INPUT_RIGHT, false)
+    let _ = g.input(dustfall.sim.INPUT_LEFT, false)
     let _ = g.input(dustfall.sim.INPUT_POWER_UP, true)
     for _ in 0..20 {
         g.step()

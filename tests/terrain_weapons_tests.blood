@@ -281,8 +281,8 @@ test "terrain weapons: buried tank aims and fires; blocked barrel hurts owner; d
     assert g.terrain.solid(200, 410) && !g.terrain.solid(200, 430)
     // The current aim crosses the mound: the barrel-blocked warning flag is on.
     assert g.barrel_blocked()
-    // A buried tank can still aim and change power.
-    assert g.input(dustfall.sim.INPUT_RIGHT, true)
+    // A buried tank can still aim (Left swings toward 180) and change power.
+    assert g.input(dustfall.sim.INPUT_LEFT, true)
     for _ in 0..dustfall.field.AIM_HOLD_STEPS { g.step() }
     assert g.tanks[0].aim == 46
     assert g.input(dustfall.sim.INPUT_POWER_UP, true)

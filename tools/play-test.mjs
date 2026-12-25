@@ -305,7 +305,7 @@ async function main() {
     results.soundTest = { count: stNames.length, label: stMid.label, played: stPlayed.length, after: { voices: stAudio.voices, liveNodes: stAudio.liveNodes } };
 
     // Aim straight up, power 0: a Thumper shell falls back on the shooter (self-hit).
-    const to90 = await holdKeyUntil('ArrowRight', 'ArrowRight', 39, 'window.dustfall.hud().angle >= 90', 3000);
+    const to90 = await holdKeyUntil('ArrowLeft', 'ArrowLeft', 37, 'window.dustfall.hud().angle >= 90', 3000);
     const toZero = await holdSelUntil('#power-down', 'window.dustfall.hud().power === 0', 3000);
     const hAim = await hud();
     const audioBefore = await audioState();
@@ -604,7 +604,7 @@ async function main() {
     check('player 1 is dealt 10 distinct weapons (E cycles through them)', new Set(p1Cycle).size === 10 && wAfterCycle.weapon === wM.weapon && p1Cycle.includes(wM.weapon), p1Cycle.join(','));
 
     // Player 1 aims straight up (90 deg, power 70) for a long arc; player 2 keeps 135 deg / 70.
-    await holdKeyUntil('ArrowRight', 'ArrowRight', 39, 'window.dustfall.hud().angle >= 90', 3000);
+    await holdKeyUntil('ArrowLeft', 'ArrowLeft', 37, 'window.dustfall.hud().angle >= 90', 3000);
 
     // ------------------------------------------- full 10-volley match (keys) --
     const firedIds = [];
