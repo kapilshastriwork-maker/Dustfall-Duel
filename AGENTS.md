@@ -268,6 +268,18 @@ and JSON evidence land in `docs/screenshots/`.
   The host blits with `putImageData`; the HUD, control deck, weapon card,
   banner, floating scores, settings panel and results are DOM outside or over
   the canvas (the deck sits below the field and never covers terrain).
+  Layout: `#app` fills the window (`100vw x 100dvh`, CSS grid rows: compact
+  topbar / `#stage-wrap` 1fr / compact deck), `fitStage()` sizes `#stage` to
+  fit `#stage-wrap` at 16:10 (called on boot, resize, ResizeObserver,
+  visualViewport, fullscreenchange, mode changes and when `#stage-wrap` size
+  changes in the frame loop). The canvas backing store stays 960x600 and CSS
+  scales it with `image-rendering: pixelated/crisp-edges`; `fieldPoint()`
+  maps client mouse/touch coordinates into 960x600 logical pixels at any
+  size. Fullscreen: topbar button and `F` key toggle
+  `document.documentElement.requestFullscreen()` (pseudo-fullscreen CSS
+  fallback if the browser refuses); `Esc` exits; `fullscreenchange` updates
+  the button label and refits. Browser layout checks cover 1366x768 and
+  1920x1080 (`phase5-layout-*.png`).
 - **Audio (Phase 5, cosmetic only):** `web/audio.js` synthesizes all PCM in
   code (no asset files, deterministic seeded synthesis) and plays it through
   Web Audio. Graph: `sfxGain` / `musicVolGain -> duckGain` -> `masterGain` ->

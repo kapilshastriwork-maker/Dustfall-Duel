@@ -746,6 +746,43 @@ async function main() {
     results.perfAfterRematch = perf2;
     check('still holds at least 60 fps after a full match', fpsOk(perf2), `avg ${perf2.fps} fps, p95 ${perf2.p95} ms, worst ${perf2.max} ms, frames > 20 ms: ${perf2.over20}/${perf2.frames}`);
 
+    // ------------------------------------------- full-window layout & fullscreen --
+    const layoutOk = (L, vw, vh) => L.vw === vw && L.vh === vh && L.scrollW <= vw && L.scrollH <= vh && L.bodyScrollW <= vw && L.bodyScrollH <= vh
+      && Math.abs(L.stage.ratio - 1.6) < 0.02 && L.stage.x >= -0.5 && L.stage.y >= -0.5 && L.stage.x + L.stage.w <= vw + 0.5 && L.stage.y + L.stage.h <= vh + 0.5
+      && L.stage.w >= vw * 0.5 && L.stage.h >= vh * 0.55 && !L.overlaps && L.deck.y + L.deck.h <= vh + 0.5
+      && Math.abs(L.canvas.w - L.stage.w) <= 1 && Math.abs(L.canvas.h - L.stage.h) <= 1
+      && /pixelated|crisp-edges/.test(L.sharp);
+    for (const [vw, vh, shotName] of [[1366, 768, 'phase5-layout-1366x768.png'], [1920, 1080, 'phase5-layout-1920x1080.png']]) {
+      await send('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 1, mobile: false });
+      await sleep(260);
+      const L = await evaluate('window.dustfall.layout()');
+      const fp = await evaluate(`(() => { const c = window.dustfall.layout().canvas; return { mid: window.dustfall.fieldPoint(c.x + c.w / 2, c.y + c.h / 2), q: window.dustfall.fieldPoint(c.x + c.w * 0.25, c.y + c.h * 0.75) }; })()`);
+      results['layout' + vw] = L;
+      if (vw === 1366) results.shotLayout1366 = await shot(shotName);
+      else results.shotLayout1920 = await shot(shotName);
+      check(`layout fills ${vw}x${vh} at 16:10 with no scroll/overlap, sharp pixels and correct pointer mapping`, layoutOk(L, vw, vh) && Math.abs(fp.mid.x - 480) <= 1 && Math.abs(fp.mid.y - 300) <= 1 && Math.abs(fp.q.x - 240) <= 1 && Math.abs(fp.q.y - 450) <= 1,
+        `stage ${L.stage.w.toFixed(0)}x${L.stage.h.toFixed(0)} ratio ${L.stage.ratio.toFixed(3)}, scroll ${L.scrollW}x${L.scrollH}, overlaps ${L.overlaps}, sharp ${L.sharp}, pointer ${JSON.stringify(fp)}`);
+    }
+    await send('Emulation.clearDeviceMetricsOverride');
+    await sleep(220);
+    // Fullscreen button and F key toggle; Esc exits.
+    await tap('f', 'KeyF', 70);
+    const fsKeyOn = await waitFor('window.dustfall.fullscreen().active === true', 1500, 25);
+    await sleep(160);
+    const fsOn = await evaluate('({ fs: window.dustfall.fullscreen(), layout: window.dustfall.layout() })');
+    await tap('Escape', 'Escape', 27);
+    const fsKeyOff = await waitFor('window.dustfall.fullscreen().active === false', 1500, 25);
+    await sleep(160);
+    const fsOff = await evaluate('window.dustfall.fullscreen()');
+    await clickSel('#fullscreen-btn');
+    const fsBtnOn = await waitFor('window.dustfall.fullscreen().active === true', 1500, 25);
+    await sleep(120);
+    const fsBtnState = await evaluate('window.dustfall.fullscreen()');
+    await tap('Escape', 'Escape', 27);
+    const fsBtnOff = await waitFor('window.dustfall.fullscreen().active === false', 1500, 25);
+    check('F key and Fullscreen button toggle fullscreen; Esc exits; label and layout update', fsKeyOn && fsOn.fs.label.includes('EXIT FULLSCREEN') && fsOn.fs.active && fsKeyOff && !fsOff.active && fsOff.label.includes('FULLSCREEN') && fsBtnOn && fsBtnState.label.includes('EXIT FULLSCREEN') && fsBtnOff, JSON.stringify({ fsOn: fsOn.fs, fsOff, fsBtnState }));
+    results.fullscreen = { fsOn, fsOff, fsBtnState };
+
     // ------------------------------------- reduced-motion preference defaults --
     await evaluate('localStorage.removeItem("dustfall-vfx-settings")');
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });

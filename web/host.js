@@ -21,8 +21,10 @@ const SWATCH = [
 const $ = id => document.getElementById(id);
 const canvas = $('view');
 const ctx = canvas.getContext('2d', { alpha: false });
+ctx.imageSmoothingEnabled = false;
 const el = {
-  app: $('app'),
+  app: $('app'), stageWrap: $('stage-wrap'), stage: $('stage'),
+  fullscreenBtn: $('fullscreen-btn'),
   angle: $('angle'), power: $('power'), powerBar: $('power-bar'), phase: $('phase'), fps: $('fps'),
   toast: $('toast'), error: $('error'), score: [$('score0'), $('score1')], card: [$('card-p1'), $('card-p2')],
   volley: $('volley'), windbox: $('windbox'), windArrow: $('wind-arrow'), windValue: $('wind-value'),
@@ -64,6 +66,70 @@ function refreshPixelView() {
   if (ex.memory.buffer !== memBuffer) {
     memBuffer = ex.memory.buffer;
     image = new ImageData(new Uint8ClampedArray(memBuffer, ptr, BYTES), W, H);
+  }
+}
+
+// Fit the 960x600 stage inside the available middle row, preserving 16:10 at any
+// window size. The canvas backing store stays 960x600 and is blitted 1:1, so CSS
+// scaling with image-rendering: pixelated keeps pixels sharp.
+let lastFitW = 0, lastFitH = 0;
+function fitStage() {
+  if (!el.stageWrap || !el.stage) return;
+  const availW = Math.max(1, el.stageWrap.clientWidth);
+  const availH = Math.max(1, el.stageWrap.clientHeight);
+  lastFitW = availW;
+  lastFitH = availH;
+  const scale = Math.min(availW / W, availH / H);
+  let w = Math.max(1, Math.round(W * scale));
+  let h = Math.max(1, Math.round(H * scale));
+  if (w > availW) w = availW;
+  if (h > availH) h = availH;
+  el.stage.style.width = w + 'px';
+  el.stage.style.height = h + 'px';
+}
+
+// Map a client (mouse/touch) point into the 960x600 logical field at any size.
+function fieldPoint(clientX, clientY) {
+  const r = canvas.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return { x: 0, y: 0 };
+  const x = Math.max(0, Math.min(W - 1, Math.floor(((clientX - r.left) / r.width) * W)));
+  const y = Math.max(0, Math.min(H - 1, Math.floor(((clientY - r.top) / r.height) * H)));
+  return { x, y };
+}
+
+// ------------------------------------------------------------ fullscreen -----
+function pseudoFullscreen() { return document.documentElement.classList.contains('pseudo-fullscreen'); }
+function fullscreenActive() { return !!document.fullscreenElement || pseudoFullscreen(); }
+function updateFullscreenUI() {
+  if (el.fullscreenBtn) {
+    const on = fullscreenActive();
+    el.fullscreenBtn.innerHTML = on ? '<kbd>F</kbd>EXIT FULLSCREEN' : '<kbd>F</kbd>FULLSCREEN';
+    el.fullscreenBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  fitStage();
+}
+function enterPseudoFullscreen() {
+  document.documentElement.classList.add('pseudo-fullscreen');
+  updateFullscreenUI();
+}
+function exitFullscreen() {
+  if (document.fullscreenElement) {
+    try { document.exitFullscreen().catch(() => {}); } catch {}
+  }
+  if (pseudoFullscreen()) document.documentElement.classList.remove('pseudo-fullscreen');
+  updateFullscreenUI();
+}
+function toggleFullscreen() {
+  if (document.fullscreenElement) { exitFullscreen(); return; }
+  if (pseudoFullscreen()) { exitFullscreen(); return; }
+  const root = document.documentElement;
+  if (root.requestFullscreen) {
+    try {
+      const p = root.requestFullscreen();
+      if (p && p.catch) p.catch(() => enterPseudoFullscreen());
+    } catch { enterPseudoFullscreen(); }
+  } else {
+    enterPseudoFullscreen();
   }
 }
 
@@ -285,9 +351,22 @@ function setMode(mode) {
 
 function onKeyDown(e) {
   if (!ex) return;
-  if (e.code === 'Escape' && el.settingsPanel && !el.settingsPanel.hidden) {
-    el.settingsPanel.hidden = true;
-    el.settingsBtn.setAttribute('aria-expanded', 'false');
+  if (e.code === 'Escape') {
+    if (el.settingsPanel && !el.settingsPanel.hidden) {
+      el.settingsPanel.hidden = true;
+      el.settingsBtn.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    if (fullscreenActive()) {
+      e.preventDefault();
+      exitFullscreen();
+      return;
+    }
+  }
+  if (e.code === 'KeyF') {
+    e.preventDefault();
+    unlockAudio();
+    if (!e.repeat) toggleFullscreen();
     return;
   }
   // On the results screen Space / Enter trigger the Rematch button.
@@ -395,6 +474,11 @@ function wireButtons() {
   el.rematch.addEventListener('click', () => { unlockAudio(); rematch(); });
   el.modeMatch.addEventListener('click', () => { unlockAudio(); setMode(0); audio.uiClick(); });
   el.modePractice.addEventListener('click', () => { unlockAudio(); setMode(1); audio.uiClick(); });
+  el.fullscreenBtn.addEventListener('click', () => {
+    unlockAudio();
+    audio.uiClick();
+    toggleFullscreen();
+  });
   el.settingsBtn.addEventListener('click', () => {
     unlockAudio();
     audio.uiClick();
@@ -549,6 +633,7 @@ function updateHud() {
     el.app.classList.toggle('practice', practice);
     el.modeMatch.classList.toggle('active', !practice);
     el.modePractice.classList.toggle('active', practice);
+    fitStage();
     if (practice) {
       hud.volley = h.volley;
       el.volley.textContent = 'PRACTICE RANGE';
@@ -682,6 +767,7 @@ function hideResults() {
 let last = 0, acc = 0, frames = 0, fpsSince = 0, bootAt = 0;
 
 function frame(now) {
+  if (el.stageWrap && (el.stageWrap.clientWidth !== lastFitW || el.stageWrap.clientHeight !== lastFitH)) fitStage();
   if (last === 0) { last = now; fpsSince = now; bootAt = now; }
   let dtMs = now - last;
   last = now;
@@ -772,6 +858,15 @@ async function boot() {
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', releaseHeld);
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
+  const refit = () => { fitStage(); requestAnimationFrame(() => fitStage()); setTimeout(() => fitStage(), 60); };
+  window.addEventListener('resize', refit);
+  if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', refit);
+  document.addEventListener('fullscreenchange', updateFullscreenUI);
+  if (window.ResizeObserver && el.stageWrap) {
+    new ResizeObserver(() => fitStage()).observe(el.stageWrap);
+  }
+  fitStage();
+  updateFullscreenUI();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       releaseHeld();
@@ -804,6 +899,25 @@ async function boot() {
     soundTest: () => ({ active: soundTestActive(), index: soundTestIdx, total: soundTestNames.length, label: el.soundTestLabel.textContent, history: [...soundTestHistory] }),
     moveBlock: () => (ex && ex.df_move_block ? Number(ex.df_move_block(handle)) : 0),
     moveReason: () => (el.moveReason ? el.moveReason.textContent : ''),
+    fieldPoint: (cx, cy) => fieldPoint(cx, cy),
+    layout: () => {
+      const stage = el.stage.getBoundingClientRect();
+      const canvasRect = canvas.getBoundingClientRect();
+      const top = document.querySelector('.topbar').getBoundingClientRect();
+      const deck = el.app.querySelector('#deck').getBoundingClientRect();
+      return {
+        vw: window.innerWidth, vh: window.innerHeight,
+        scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight,
+        bodyScrollW: document.body.scrollWidth, bodyScrollH: document.body.scrollHeight,
+        stage: { x: stage.x, y: stage.y, w: stage.width, h: stage.height, ratio: stage.width / stage.height },
+        canvas: { x: canvasRect.x, y: canvasRect.y, w: canvasRect.width, h: canvasRect.height },
+        topbar: { x: top.x, y: top.y, w: top.width, h: top.height },
+        deck: { x: deck.x, y: deck.y, w: deck.width, h: deck.height },
+        overlaps: stage.y < top.y + top.height - 0.5 || stage.y + stage.height > deck.y + 0.5,
+        sharp: getComputedStyle(canvas).imageRendering,
+      };
+    },
+    fullscreen: () => ({ active: fullscreenActive(), native: !!document.fullscreenElement, pseudo: pseudoFullscreen(), label: el.fullscreenBtn ? el.fullscreenBtn.textContent : '' }),
     vfx: () => ({
       flags: vfxFlags(), settings: { ...settings }, reducedMotion,
       stats: { ...fxStats }, slowmoActive: performance.now() < slowUntil,
