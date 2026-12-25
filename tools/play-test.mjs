@@ -128,6 +128,8 @@ async function main() {
       barrelWarningText: document.getElementById('barrel-warning').textContent,
       demoBtnText: document.getElementById('demo-all').textContent,
       demoBtnDisabled: document.getElementById('demo-all').disabled,
+      soundTestDisabled: document.getElementById('sound-test').disabled,
+      soundTestLabel: document.getElementById('sound-test-label').textContent,
       settingsHidden: document.getElementById('settings-panel').hidden,
       demoActive: window.dustfall.hud().demoActive,
       weaponName: document.getElementById('weapon-name').textContent,
@@ -209,7 +211,7 @@ async function main() {
     results.shotStart = await shot('phase3-start.png');
     check('boots into a match: volley 1 / 10, player 1 aiming, 45 deg, power 70, 4 moves', h0.phase === 0 && h0.turn === 0 && h0.volley === 0 && h0.angle === 45 && h0.power === 70 && h0.moves[0] === 4 && h0.moves[1] === 4 && h0.scores[0] === 0 && h0.scores[1] === 0 && w0.mode === 0, JSON.stringify({ h0, w0 }));
     check('HUD shows scores 0 : 0, VOLLEY 1 / 10, AIMING, 4 LEFT, player 1 active', d0.score0 === '0' && d0.score1 === '0' && d0.volley === 'VOLLEY 1 / 10' && d0.phase === 'AIMING' && d0.moves === '4 LEFT' && d0.p1Active && !d0.p2Active, JSON.stringify({ volley: d0.volley, phase: d0.phase, moves: d0.moves }));
-    check('match starts with a dealt weapon card (10 left, name/desc from Blood, practice tools hidden)', w0.weapon < 20 && w0.remaining === 10 && w0.unused0 === 0x3FF && w0.unused1 === 0x3FF && d0.weaponName === startName && d0.weaponDesc.length > 10 && d0.weaponLeft === '10 LEFT' && d0.modeMatch && !d0.modePractice && !d0.practice && !d0.toolsVisible, JSON.stringify({ weapon: w0.weapon, card: d0.weaponName, meta: d0.weaponMeta }));
+    check('match starts with a dealt weapon card (10 left, name/desc from Blood, practice tools hidden)', w0.weapon < 20 && w0.remaining === 10 && w0.unused0 === 0x3FF && w0.unused1 === 0x3FF && d0.weaponName === startName && d0.weaponDesc.length > 10 && d0.weaponLeft === '10 LEFT' && d0.modeMatch && !d0.modePractice && !d0.practice && !d0.toolsVisible && d0.soundTestDisabled, JSON.stringify({ weapon: w0.weapon, card: d0.weaponName, meta: d0.weaponMeta, soundTestDisabled: d0.soundTestDisabled }));
     const windOk = (h0.wind > 0 && d0.windArrow === '→' && d0.windValue === '+' + h0.wind) || (h0.wind < 0 && d0.windArrow === '←' && d0.windValue === String(h0.wind)) || (h0.wind === 0 && d0.windArrow === '·' && d0.windValue === '0');
     check('HUD wind arrow and number match the core wind (-40..40)', windOk && Math.abs(h0.wind) <= 40, `wind ${h0.wind} shown as ${d0.windArrow} ${d0.windValue}`);
     check('turn banner announces PLAYER 1 and VOLLEY 1 / 10', d0.bannerShown && d0.banner.includes('PLAYER 1') && d0.banner.includes('VOLLEY 1 / 10'), d0.banner.replace(/\s+/g, ' '));
@@ -236,6 +238,18 @@ async function main() {
     await sleep(60);
     const vSet3 = await evaluate('window.dustfall.vfx()');
     check('screen shake toggle updates settings and restores', vSet2.settings.shake === false && vSet3.settings.shake === true && vSet3.flags === 0, JSON.stringify({ off: vSet2.settings.shake, on: vSet3.settings.shake }));
+    // Mixer sliders + mute update the engine and persist to localStorage; then restore.
+    const mix0 = await evaluate('window.dustfall.audio().mixer');
+    await evaluate(`(() => { const set = (id, v) => { const e = document.getElementById(id); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); }; set('vol-master', 40); set('vol-music', 25); set('vol-sfx', 60); return true; })()`);
+    await clickSel('#mute-audio');
+    await sleep(80);
+    const mix1 = await evaluate(`({ m: window.dustfall.audio().mixer, saved: JSON.parse(localStorage.getItem('dustfall-audio-mixer') || '{}'), vals: [...document.querySelectorAll('#settings-panel .slider-row b')].map(e => e.textContent), muted: document.getElementById('mute-audio').checked })`);
+    check('mixer sliders and mute update the audio engine, labels and localStorage', mix0.master === 0.8 && mix1.m.master === 0.4 && mix1.m.music === 0.25 && mix1.m.sfx === 0.6 && mix1.m.muted === true && mix1.saved.master === 0.4 && mix1.saved.music === 0.25 && mix1.saved.sfx === 0.6 && mix1.saved.muted === true && mix1.vals.join(',') === '40,25,60' && mix1.muted, JSON.stringify(mix1));
+    await evaluate(`(() => { const set = (id, v) => { const e = document.getElementById(id); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); }; set('vol-master', 80); set('vol-music', 45); set('vol-sfx', 85); return true; })()`);
+    await clickSel('#mute-audio');
+    await sleep(80);
+    const mix2 = await evaluate('window.dustfall.audio().mixer');
+    check('mixer restores default volumes and unmutes', mix2.master === 0.8 && mix2.music === 0.45 && mix2.sfx === 0.85 && mix2.muted === false, JSON.stringify(mix2));
     await tap('Escape', 'Escape', 27);
     await sleep(60);
     check('Escape closes the settings panel', (await dom()).settingsHidden);
@@ -272,6 +286,24 @@ async function main() {
     const dThumper = await dom();
     check('practice can pick Thumper (any weapon) and shows its card', wThumper.weapon === 0 && wThumper.remaining === 20 && dThumper.weaponName === 'Thumper' && dThumper.weaponMeta.includes('100 pts') && dThumper.weaponDesc === 'Reliable single blast. A good all-round shell.', JSON.stringify({ weapon: wThumper.weapon, meta: dThumper.weaponMeta }));
 
+    // Practice "Sound Test": plays every named sound in turn (launch/flight/impact for all 20 weapons + extras).
+    const stNames = await evaluate('window.dustfall.audioNames()');
+    const stBefore = await audioState();
+    await clickSel('#sound-test');
+    const stStarted = await waitFor('window.dustfall.soundTest().active === true', 1200, 20);
+    await sleep(450);
+    const stMid = await evaluate('window.dustfall.soundTest()');
+    const stDom = await dom();
+    results.shotSoundTest = await shot('phase5-sound-test.png');
+    const stDone = await waitFor('window.dustfall.soundTest().active === false', 32000, 100);
+    await sleep(1100);
+    const stEnd = await evaluate('window.dustfall.soundTest()');
+    const stAudio = await audioState();
+    const stExpect = ['L:0', 'F:0', 'I:0', 'L:19', 'F:19', 'I:19', 'WARN:beam', 'WARN:meteor', 'WARN:vortex', 'WARN:echo', 'MOVE', 'HIT', 'LOW', 'DIRT', 'THUD', 'WIND', 'CLICK', 'TURN', 'MAP', 'WIN', 'DRAW', 'MUSIC_GAME', 'MUSIC_RESULT'];
+    const stPlayed = stExpect.filter(k => (stAudio.played[k] || 0) > (stBefore.played[k] || 0));
+    check('practice Sound Test button plays every one of the 77 sounds by name and stops cleanly', stStarted && stDone && stNames.length === 77 && stEnd.history.length === stNames.length && stEnd.history.every((n, i) => n === stNames[i]) && new Set(stNames).size === stNames.length && stMid.active && stMid.label.startsWith(`SOUND TEST ${stMid.index}/${stNames.length} — `) && stDom.soundTestLabel.startsWith('SOUND TEST') && stPlayed.length === stExpect.length && stAudio.sfxVoices === 0 && stAudio.voices === 2 && stAudio.liveNodes === 11 && (await evaluate('window.dustfall.hud().phase')) === 0, `played ${stEnd.history.length}/${stNames.length}, keys ${stPlayed.length}/${stExpect.length}, label "${stMid.label}", after ${stAudio.voices}v/${stAudio.liveNodes}n`);
+    results.soundTest = { count: stNames.length, label: stMid.label, played: stPlayed.length, after: { voices: stAudio.voices, liveNodes: stAudio.liveNodes } };
+
     // Aim straight up, power 0: a Thumper shell falls back on the shooter (self-hit).
     const to90 = await holdKeyUntil('ArrowRight', 'ArrowRight', 39, 'window.dustfall.hud().angle >= 90', 3000);
     const toZero = await holdSelUntil('#power-down', 'window.dustfall.hud().power === 0', 3000);
@@ -290,7 +322,7 @@ async function main() {
     check('practice: unlimited shots keep player 1 aiming, turn and volley unchanged, score accumulates', settled1 && hShot1.phase === 0 && hShot1.turn === 0 && hShot1.volley === 0 && hShot1.scores[1] === 100 && hShot1.scores[0] === 0 && (await weapons()).weapon === 0, JSON.stringify({ turn: hShot1.turn, volley: hShot1.volley, scores: hShot1.scores }));
     const vfxAfterHit = await evaluate('window.dustfall.vfx()');
     check('explosion and tank hit trigger screen shake and brief slow motion (cosmetic)', vfxAfterHit.stats.shakeTriggers >= 1 && vfxAfterHit.stats.slowmoTriggers >= 1, JSON.stringify(vfxAfterHit.stats));
-    check('audio unlocked and fired/exploded events played launch + weapon sound', audio1.state === 'running' && audio1.played.thump > audioBefore.played.thump && audio1.played.boom > audioBefore.played.boom && (audio1.weapons[0] || 0) > (audioBefore.weapons[0] || 0), JSON.stringify({ played: audio1.played, weapons: audio1.weapons }));
+    check('audio unlocked and fired/exploded events played launch + weapon sound', audio1.state === 'running' && audio1.played.thump > (audioBefore.played.thump || 0) && audio1.played.boom > (audioBefore.played.boom || 0) && (audio1.weapons[0] || 0) > (audioBefore.weapons[0] || 0), JSON.stringify({ played: audio1.played, weapons: audio1.weapons }));
     const second = await fireSpaceAndWait();
     const hShot2 = await hud();
     check('practice: a second shot with the same weapon fires again and scores again', second && hShot2.phase === 0 && hShot2.turn === 0 && hShot2.scores[1] > hShot1.scores[1] && (await weapons()).weapon === 0, JSON.stringify({ scores: hShot2.scores }));
@@ -661,6 +693,7 @@ async function main() {
     // A shell that leaves the field ends without a blast, so up to a couple of the 20 dealt
     // weapons may not explode in a random match; every explosion must play its weapon sound.
     check('match end played the fanfare; launch sounds, blasts and per-weapon sounds played', audioEnd.played.fanfare >= 1 && audioEnd.played.thump >= 20 && audioEnd.played.boom >= 16 && batchASounded && weaponSounds.length >= 16 && weaponSounds.every(id => id >= 0 && id < 20), `booms ${audioEnd.played.boom}, weapon sounds ${weaponSounds.length}/20, batch A all sounded ${batchASounded}`);
+    check('results switch the music loop and big blasts ducked the music during the match', audioEnd.musicMode === 'results' && audioEnd.ducks >= 1 && audioEnd.musicNodes === 3, `mode ${audioEnd.musicMode}, ducks ${audioEnd.ducks}`);
 
     // ---------------------------------------------------------- rematch -----
     const hashBefore = await terrainHash();
@@ -674,6 +707,8 @@ async function main() {
     results.shotRematch = await shot('phase3-rematch.png');
     check('Rematch button starts a fresh match on a new map with a fresh deal', rematched && hR.phase === 0 && hR.turn === 0 && hR.volley === 0 && hR.scores[0] === 0 && hR.scores[1] === 0 && hR.moves[0] === 4 && hR.moves[1] === 4 && hR.angle === 45 && hR.power === 70 && hR.winner === 0 && wR.mode === 0 && wR.remaining === 10 && wR.unused0 === 0x3FF && wR.unused1 === 0x3FF && hashAfter !== hashBefore, `hash ${hashBefore} -> ${hashAfter}`);
     check('HUD resets after Rematch and hides the results screen', dR.resultsHidden && dR.volley === 'VOLLEY 1 / 10' && dR.score0 === '0' && dR.score1 === '0' && dR.moves === '4 LEFT' && dR.p1Active && dR.weaponLeft === '10 LEFT', JSON.stringify({ resultsHidden: dR.resultsHidden, volley: dR.volley, moves: dR.moves, card: dR.weaponName }));
+    const audioR = await audioState();
+    check('Rematch stops old audio cleanly: no leftover one-shot voices and back to the gameplay baseline', audioR.state === 'running' && audioR.musicMode === 'game' && audioR.sfxVoices === 0 && audioR.voices === 2 && audioR.liveNodes === 11, `${audioR.voices}v/${audioR.liveNodes}n (${audioR.sfxVoices} sfx), music ${audioR.musicMode}`);
 
     // ------------------------------------------------------ FPS after rematch --
     // Let any capture/GC work from the long match settle before measuring.

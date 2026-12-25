@@ -107,7 +107,7 @@ All of these rules and their numbers live in Blood (`src/core/field.blood`,
 |---|---|---|
 | Core (`src/core/`, `src/weapons/`, `src/fx/`) | Blood | seeded RNG, integer trig, terrain mask + craters, blended pads, fixed-point projectiles with wind and swept collision, weapon behaviours, scoring + turn caps, falling dirt, tank drops, turns/volleys, practice/match modes, palette-tinted sparks, events |
 | Renderer + ABI (`src/app/`) | Blood → Wasm | 960×600 RGBA software renderer (weapon-coloured trails, shells, flashes, edge markers), `df_*` exports |
-| Host (`web/`) | JavaScript | pixel blit, keyboard + deck buttons, weapon card and mode toggle, Web Audio synthesis (per-weapon recipes), DOM HUD / banner / floating scores / results |
+| Host (`web/`) | JavaScript | pixel blit, keyboard + deck buttons, weapon card and mode toggle, synthesized Web Audio engine (per-weapon launch/flight/impact, layered blasts, generative music, mixer, sound test), DOM HUD / banner / floating scores / results |
 
 The simulation is deterministic: fixed 120 Hz step, seeded SplitMix64,
 Q16.16 integer math, integer-only. The same seed and inputs give the same
@@ -121,8 +121,10 @@ $env:Path = "$env:LOCALAPPDATA\Programs\Blood\bin;$env:Path"
 blood check
 blood lint
 blood test --engine vm        # 123 tests
-node tools/wasm-check.mjs     # Wasm parity: scenarios, all 20 weapons, VFX toolkit, demo, full matches, render stress
-node tools/play-test.mjs      # headless Chrome: practice/demo, settings, VFX stress FPS, full match, results, Rematch
+node tools/wasm-check.mjs     # Wasm parity: scenarios, all 20 weapons, VFX toolkit, audio hints, demo, full matches, render stress
+node tools/play-test.mjs      # headless Chrome: practice/demo, settings, mixer, sound test, VFX stress FPS, full match, results, Rematch
+node tools/audio-check.mjs    # headless Chrome: offline renders of all 77 sounds, limiter stress mix, voice/node baseline, suspend, mixer persistence
+node tools/leak-check.mjs --matches 5   # multi-match audio node/gain/listener/heap/FPS probe
 ```
 
 ## Docs
@@ -138,10 +140,11 @@ node tools/play-test.mjs      # headless Chrome: practice/demo, settings, VFX st
 - Native Windows builds/tests are unavailable on this machine (missing Windows
   SDK); the project targets the browser Wasm build and runs tests on the VM
   engine plus Node Wasm checks.
-- Audio is the next phase (current Web Audio synth already has per-weapon
-  recipes, generic launch/explosion/dirt/chime/fanfare, but no flight whistle,
-  music loop or mixer yet); draft, AI, menu and settings are Phases 6–7.
-- VFX are cosmetic only: the same seed and inputs give the same terrain,
-  scores and winner with effects on, reduced or off.
+- Draft, AI, menu and a full settings screen are Phases 6–7 (Phase 5 audio is
+  complete: 77 named sounds, generative gameplay/results music with ducking,
+  mixer + mute saved in localStorage, practice Sound Test, tab-hidden suspend,
+  and clean audio teardown on rematch).
+- VFX and audio are cosmetic only: the same seed and inputs give the same
+  terrain, scores and winner with effects/audio on, reduced or off.
 - If a tank's whole column is blasted to the bottom of the field, it comes to
   rest on the bottom edge (row 599) instead of falling out of the world.

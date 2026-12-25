@@ -37,6 +37,9 @@ const el = {
   resetMap: $('reset-map'),
   settingsBtn: $('settings-btn'), settingsPanel: $('settings-panel'),
   checkShake: $('set-shake'), checkFlashes: $('set-flashes'), checkParticles: $('set-particles'),
+  volMaster: $('vol-master'), volMusic: $('vol-music'), volSfx: $('vol-sfx'), muteAudio: $('mute-audio'),
+  volMasterVal: $('vol-master-val'), volMusicVal: $('vol-music-val'), volSfxVal: $('vol-sfx-val'),
+  soundTest: $('sound-test'), soundTestLabel: $('sound-test-label'),
   hold: [...document.querySelectorAll('#deck .btn.hold')],
   moveBtns: [$('move-left'), $('move-right')],
   fireBtn: $('fire'),
@@ -166,6 +169,68 @@ function unlockAudio() {
   el.toast.classList.add('hidden');
 }
 
+function tankPos(i) {
+  const v = ex.df_tank(handle, i) >>> 0;
+  return { x: v & 0xFFFF, y: v >>> 16 };
+}
+
+function syncMixerUI() {
+  const m = audio.getMixer();
+  if (el.volMaster) el.volMaster.value = String(Math.round(m.master * 100));
+  if (el.volMusic) el.volMusic.value = String(Math.round(m.music * 100));
+  if (el.volSfx) el.volSfx.value = String(Math.round(m.sfx * 100));
+  if (el.volMasterVal) el.volMasterVal.textContent = String(Math.round(m.master * 100));
+  if (el.volMusicVal) el.volMusicVal.textContent = String(Math.round(m.music * 100));
+  if (el.volSfxVal) el.volSfxVal.textContent = String(Math.round(m.sfx * 100));
+  if (el.muteAudio) el.muteAudio.checked = !!m.muted;
+}
+
+// --------------------------------------------------------- sound test ------
+let soundTestNames = [];
+let soundTestIdx = -1;
+let soundTestTimer = 0;
+let soundTestHistory = [];
+const soundTestActive = () => soundTestIdx >= 0;
+
+function finishSoundTest() {
+  if (soundTestTimer) { clearTimeout(soundTestTimer); soundTestTimer = 0; }
+  soundTestIdx = -1;
+  if (el.soundTestLabel) { el.soundTestLabel.classList.remove('show'); el.soundTestLabel.textContent = ''; }
+  wep.controls = '';
+}
+
+function cancelSoundTest() {
+  if (!soundTestActive()) return;
+  finishSoundTest();
+  audio.stopSfx();
+}
+
+function runSoundTestStep() {
+  if (!soundTestActive()) return;
+  if (soundTestIdx >= soundTestNames.length) { finishSoundTest(); return; }
+  const name = soundTestNames[soundTestIdx];
+  soundTestHistory.push(name);
+  el.soundTestLabel.textContent = `SOUND TEST ${soundTestIdx + 1}/${soundTestNames.length} — ${name}`;
+  el.soundTestLabel.classList.add('show');
+  audio.playNamed(name);
+  soundTestIdx++;
+  soundTestTimer = setTimeout(runSoundTestStep, 190);
+}
+
+function startSoundTest() {
+  unlockAudio();
+  cancelSoundTest();
+  soundTestNames = audio.soundNames();
+  soundTestHistory = [];
+  soundTestIdx = 0;
+  wep.controls = '';
+  runSoundTestStep();
+}
+
+function toggleSoundTest() {
+  if (soundTestActive()) cancelSoundTest(); else startSoundTest();
+}
+
 function sendInput(action, down) {
   if (!ex || !handle) return 0;
   return ex.df_input(handle, action, down);
@@ -175,7 +240,9 @@ function sendInput(action, down) {
 
 function rematch() {
   unlockAudio();
+  cancelSoundTest();
   audio.stopAll();
+  audio.setMusicMode('game');
   el.floaters.replaceChildren();
   sendInput(8, true);
 }
@@ -184,7 +251,9 @@ function setMode(mode) {
   if (!ex || !handle) return;
   if (hud.phase === 1 || hud.phase === 2) return;
   unlockAudio();
+  cancelSoundTest();
   audio.stopAll();
+  audio.setMusicMode('game');
   ex.df_set_mode(handle, mode);
   hideResults();
   // Force every mirrored HUD bit to re-render on the next frame.
@@ -212,17 +281,31 @@ function onKeyDown(e) {
     }
     return;
   }
+  if (e.code === 'KeyY') {
+    if (decodeWeapons(ex.df_weapons(handle)).mode === 1) {
+      e.preventDefault();
+      unlockAudio();
+      if (!e.repeat) toggleSoundTest();
+    }
+    return;
+  }
   const action = KEY_ACTIONS[e.code];
   if (!action) return;
   e.preventDefault();
   unlockAudio();
   if (e.repeat) return;
+  cancelSoundTest();
   if (action <= 4) {
     held.add(action);
     sendInput(action, true);
   } else {
-    // Fire (5), Move (6/7), weapon (9/10) and range tools (11..13) are one-shot presses.
-    sendInput(action, true);
+    // Fire (5), Move (6/7), weapon (9/10) and range tools (11..16) are one-shot presses.
+    const ok = sendInput(action, true);
+    if (ok) {
+      if (action === 6 || action === 7) audio.tankMove(tankPos(hud.turn).x, false);
+      else if (action === 11 || action === 12) audio.tankMove(tankPos(1).x, true);
+      else if (action === 13 || action === 14 || action === 15 || action === 16) audio.uiClick();
+    }
   }
 }
 
@@ -255,6 +338,7 @@ function wireButtons() {
       if (btn.disabled || pressed) return;
       e.preventDefault();
       unlockAudio();
+      cancelSoundTest();
       pressed = true;
       btn.classList.add('pressed');
       try { btn.setPointerCapture(e.pointerId); } catch {}
@@ -270,18 +354,31 @@ function wireButtons() {
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
       unlockAudio();
-      sendInput(action, true);
+      cancelSoundTest();
+      const ok = sendInput(action, true);
+      if (ok) {
+        if (action === 6 || action === 7) audio.tankMove(tankPos(hud.turn).x, false);
+        else if (action === 11 || action === 12) audio.tankMove(tankPos(1).x, true);
+        else if (action === 9 || action === 10 || action === 13 || action === 14 || action === 15 || action === 16) audio.uiClick();
+      }
     });
   }
+  el.soundTest.addEventListener('click', () => {
+    if (el.soundTest.disabled) return;
+    unlockAudio();
+    toggleSoundTest();
+  });
   // One delegated listener removes finished floating scores (no per-floater listeners).
   el.floaters.addEventListener('animationend', e => {
     const t = e.target;
     if (t && t.classList && t.classList.contains('float-score')) t.remove();
   });
-  el.rematch.addEventListener('click', rematch);
-  el.modeMatch.addEventListener('click', () => setMode(0));
-  el.modePractice.addEventListener('click', () => setMode(1));
+  el.rematch.addEventListener('click', () => { unlockAudio(); rematch(); });
+  el.modeMatch.addEventListener('click', () => { unlockAudio(); setMode(0); audio.uiClick(); });
+  el.modePractice.addEventListener('click', () => { unlockAudio(); setMode(1); audio.uiClick(); });
   el.settingsBtn.addEventListener('click', () => {
+    unlockAudio();
+    audio.uiClick();
     const show = el.settingsPanel.hidden;
     el.settingsPanel.hidden = !show;
     el.settingsBtn.setAttribute('aria-expanded', show ? 'true' : 'false');
@@ -289,6 +386,20 @@ function wireButtons() {
   el.checkShake.addEventListener('change', () => { settings.shake = el.checkShake.checked && !reducedMotion; saveVfxSettings(); applyVfxSettings(); });
   el.checkFlashes.addEventListener('change', () => { settings.flashes = el.checkFlashes.checked; saveVfxSettings(); applyVfxSettings(); });
   el.checkParticles.addEventListener('change', () => { settings.reducedParticles = el.checkParticles.checked; saveVfxSettings(); applyVfxSettings(); });
+  const onMix = () => {
+    unlockAudio();
+    audio.setMixer({
+      master: Number(el.volMaster.value) / 100,
+      music: Number(el.volMusic.value) / 100,
+      sfx: Number(el.volSfx.value) / 100,
+      muted: el.muteAudio.checked,
+    });
+    syncMixerUI();
+  };
+  el.volMaster.addEventListener('input', onMix);
+  el.volMusic.addEventListener('input', onMix);
+  el.volSfx.addEventListener('input', onMix);
+  el.muteAudio.addEventListener('change', onMix);
 }
 
 // ------------------------------------------------------------------- HUD -----
@@ -325,26 +436,41 @@ function handleEvent(ev) {
   const a = Number((ev >> 8n) & 0xFFFFn);
   const b = Number((ev >> 24n) & 0xFFFFn);
   const c = Number((ev >> 40n) & 0xFFFFn);
-  audio.onEvent(code, a, b, c);
   const nowMs = performance.now();
-  if (code === 2) {
-    // Screen shake from explosions (cosmetic, bounded, respects settings/reduced motion).
+  if (code === 1) {
+    // Fired: launch sound; flight/whistle is driven by df_shell_audio each frame.
+    const weapon = (c >> 8) & 0xFF;
+    const power = c & 0xFF;
+    audio.weaponLaunch(weapon, tankPos(a).x, power);
+  } else if (code === 2) {
+    // Exploded: layered impact sized to the blast (delayed weapons fire here on strike).
+    const info = weaponInfo(c);
+    audio.weaponImpact(c, a, b, info.radius);
     if (settings.shake && !reducedMotion) {
-      const info = weaponInfo(c);
       const mag = Math.min(5, 1.5 + info.radius / 18);
       shakeMag = Math.max(shakeMag, mag);
       shakeUntil = Math.max(shakeUntil, nowMs + 230);
       fxStats.shakeTriggers++;
     }
+  } else if (code === 3) {
+    audio.newMap();
+    if (decodeWeapons(ex.df_weapons(handle)).mode === 1) showBanner(0, 0, true);
   } else if (code === 4) {
+    audio.tankHit(b, tankPos(a).x);
     addFloater(a, b, c);
     // Brief slow motion on a tank hit: playback speed only, never the simulation step.
     if (!reducedMotion && b > 0) {
       if (nowMs >= slowUntil) fxStats.slowmoTriggers++;
       slowUntil = Math.max(slowUntil, nowMs + 260);
     }
-  } else if (code === 5) showBanner(a, b, decodeWeapons(ex.df_weapons(handle)).mode === 1);
-  else if (code === 3 && decodeWeapons(ex.df_weapons(handle)).mode === 1) showBanner(0, 0, true);
+  } else if (code === 5) {
+    audio.turnChange(a);
+    showBanner(a, b, decodeWeapons(ex.df_weapons(handle)).mode === 1);
+  } else if (code === 6) {
+    audio.dirt(a);
+  } else if (code === 7) {
+    audio.matchEnd(a);
+  }
 }
 
 function decodeHud(v) {
@@ -397,6 +523,7 @@ function updateHud() {
   const w = decodeWeapons(ex.df_weapons(handle));
   const aiming = h.phase === 0 && !h.moving;
   const practice = w.mode === 1;
+  const prevPhase = hud.phase;
 
   if (w.mode !== wep.mode) {
     wep.mode = w.mode;
@@ -429,11 +556,16 @@ function updateHud() {
     hud.phase = h.phase;
     el.phase.textContent = PHASE_NAMES[h.phase] || '—';
     el.phase.dataset.phase = String(h.phase);
+    if (prevPhase === 2 && h.phase !== 2) audio.settleEnd();
     if (h.phase === 3) showResults(h); else hideResults();
   }
-  const controls = `${h.phase}|${h.moving}|${w.weapon >= 20}|${w.mode}|${h.demoActive}`;
+  const stActive = soundTestActive();
+  const controls = `${h.phase}|${h.moving}|${w.weapon >= 20}|${w.mode}|${h.demoActive}|${stActive}`;
   if (controls !== wep.controls) {
     wep.controls = controls;
+    el.soundTest.classList.toggle('pressed', stActive);
+    el.soundTest.innerHTML = stActive ? '<kbd>Y</kbd> STOP TEST' : '<kbd>Y</kbd> SOUND TEST';
+    el.soundTest.disabled = !practice || h.demoActive;
     const canMode = h.phase === 0 || h.phase === 3;
     el.modeMatch.disabled = !canMode;
     el.modePractice.disabled = !canMode;
@@ -483,6 +615,31 @@ function updateHud() {
     el.barrelWarning.classList.toggle('show', h.barrelBlocked);
   }
   if (h.winner !== hud.winner) hud.winner = h.winner;
+  return h;
+}
+
+function decodeShellAudio(v) {
+  if (!v) return { active: false, x: 0, y: 0, speed: 0, weapon: 0, kind: 0 };
+  return {
+    active: true,
+    x: Number(v & 1023n), y: Number((v >> 10n) & 1023n), speed: Number((v >> 20n) & 4095n),
+    weapon: Number((v >> 32n) & 31n), kind: Number((v >> 37n) & 7n),
+  };
+}
+function decodeFxAudio(v) {
+  if (!v) return { active: false, kind: 0, x: 0, y: 0, weapon: 0, timer: 0 };
+  return {
+    active: true,
+    kind: Number(v & 7n), x: Number((v >> 3n) & 1023n), y: Number((v >> 13n) & 1023n),
+    weapon: Number((v >> 23n) & 31n), timer: Number((v >> 28n) & 4095n),
+  };
+}
+
+function updateAudioFrame(h) {
+  if (!ex || !handle) return;
+  const shell = ex.df_shell_audio ? decodeShellAudio(ex.df_shell_audio(handle)) : { active: false };
+  const fx = ex.df_audio_fx ? decodeFxAudio(ex.df_audio_fx(handle)) : { active: false, kind: 0 };
+  audio.updateFrame({ shell, fx, wind: h ? h.wind : 0 });
 }
 
 function showResults(h) {
@@ -537,7 +694,8 @@ function frame(now) {
     canvas.style.transform = '';
     if (now >= shakeUntil) shakeMag = 0;
   }
-  updateHud();
+  const h = updateHud();
+  updateAudioFrame(h);
 
   frames++;
   if (now - bootAt < 1000) {
@@ -595,8 +753,18 @@ async function boot() {
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', releaseHeld);
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseHeld(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      releaseHeld();
+      cancelSoundTest();
+      audio.setHidden(true);
+    } else {
+      audio.setHidden(false);
+    }
+  });
 
+  syncMixerUI();
+  audio.setMusicMode('game');
   updateHud();
   showBanner(0, 0, false);
 
@@ -609,6 +777,12 @@ async function boot() {
     weaponInfo,
     fps: () => fpsShown,
     audio: () => audio.debug(),
+    audioNames: () => audio.soundNames(),
+    audioRender: name => audio.renderOffline(name),
+    audioRenderMix: names => audio.renderMixOffline(names),
+    audioPlay: name => audio.playNamed(name),
+    audioStopAll: () => audio.stopAll(),
+    soundTest: () => ({ active: soundTestActive(), index: soundTestIdx, total: soundTestNames.length, label: el.soundTestLabel.textContent, history: [...soundTestHistory] }),
     vfx: () => ({
       flags: vfxFlags(), settings: { ...settings }, reducedMotion,
       stats: { ...fxStats }, slowmoActive: performance.now() < slowUntil,

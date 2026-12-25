@@ -1,13 +1,15 @@
 # AGENTS.md — Dustfall Duel
 
 Original turn-based artillery game in the Blood language. Read `docs/PLAN.md`
-first. **Phase 3 (Weapons) and Phase 4 (VFX) are complete: all 20 weapons are
-live, and the cosmetic VFX toolkit (pooled particles, shockwave rings, scorch
-marks, ground light tint, per-weapon launch/trail/impact, twinkling sky,
-parallax ridges, wind dust, tank recoil/muzzle/hit/damage smoke, settings
-toggles, reduced-motion support, screen shake, slow motion on hits, practice
-"demo all weapons"). Phase 5 (Audio) is next — do not start it without being
-asked.** VFX never affect rules, scoring, wind, RNG or match results.
+first. **Phases 1–5 are complete. Phase 5 (Audio) is done: fully synthesized
+Web Audio engine with per-weapon launch/flight/impact, layered explosions,
+speed-following shell whistle, delayed-effect warnings, movement/hit/dirt/UI/
+turn/map/low-score/win/draw sounds, wind ambience, generative gameplay and
+results music with ducking, master/music/effects mixer + mute (localStorage),
+voice limit, limiter, screen-position panning, pitch variation, clean stopAll,
+tab-hidden suspend, and a practice "sound test" that plays all 77 named sounds.
+Phase 6 (Game flow and AI) is next — do not start it without being asked.**
+VFX and audio never affect rules, scoring, wind, RNG or match results.
 Commit after each working step and run `blood check` after every change.
 
 ## Toolchain (pinned)
@@ -45,6 +47,13 @@ node tools/run.mjs                   # --port 4173, --no-open
 
 # Headless-browser end-to-end test: buttons, keys, full 10-volley match, results, Rematch, FPS, screenshots
 node tools/play-test.mjs             # --headed, --seconds N, --build
+
+# Headless-browser audio verification: offline render of all 77 sounds + stress mix, live voice/node baseline,
+# tab-hidden suspend, stopAll, mixer persistence
+node tools/audio-check.mjs           # --headed
+
+# Multi-match leak / slowdown probe (fast-forwarded matches): audio node/gain/listener counts, heap, FPS
+node tools/leak-check.mjs            # --matches 5, --build, --headed
 ```
 
 `blood` may not be on a fresh shell's PATH; `tools/build.mjs` and `run.mjs`
@@ -52,9 +61,10 @@ fall back to `%LOCALAPPDATA%\Programs\Blood\bin`. For direct `blood` calls:
 `$env:Path = "$env:LOCALAPPDATA\Programs\Blood\bin;$env:Path"`.
 
 Before calling a change done: `blood check`, `blood lint`,
-`blood test --engine vm`, `node tools/wasm-check.mjs --build` and
-`node tools/play-test.mjs` must all pass. Screenshots land in
-`docs/screenshots/`.
+`blood test --engine vm`, `node tools/wasm-check.mjs --build`,
+`node tools/play-test.mjs` and `node tools/audio-check.mjs` must all pass
+(plus `node tools/leak-check.mjs` for host/audio/memory changes). Screenshots
+and JSON evidence land in `docs/screenshots/`.
 
 ## Architecture rules
 
@@ -253,6 +263,31 @@ Before calling a change done: `blood check`, `blood lint`,
   The host blits with `putImageData`; the HUD, control deck, weapon card,
   banner, floating scores, settings panel and results are DOM outside or over
   the canvas (the deck sits below the field and never covers terrain).
+- **Audio (Phase 5, cosmetic only):** `web/audio.js` synthesizes all PCM in
+  code (no asset files, deterministic seeded synthesis) and plays it through
+  Web Audio. Graph: `sfxGain` / `musicVolGain -> duckGain` -> `masterGain` ->
+  DynamicsCompressor limiter -> destination. Mixer (`master`, `music`, `sfx`,
+  `muted`) persists in localStorage `dustfall-audio-mixer` and is controlled by
+  sliders + mute in the settings panel. One-shot effects use a voice cap
+  (`MAX_VOICES = 24`, oldest voice stolen), slight random pitch, StereoPanner
+  pan from screen x, and disconnect source/gain/pan on `ended` or `stopAll`.
+  Loop beds (wind ambience, flight voice, delayed-effect warning, music) are
+  stopped/disconnected on `stopAll`/rematch/mode switch and restart on the next
+  frame. `visibilitychange` suspends the context when hidden and resumes with
+  beds when visible. Music: short original generative gameplay/results loops,
+  kept below SFX and ducked (`duckGain`) for large blasts. Event mapping is
+  host-side from core events (`EVENT_FIRED` launch, `EVENT_EXPLODED` layered
+  impact sized by blast radius, `EVENT_TANK_HIT` hit/low-score, `EVENT_DIRT`
+  dirt, `EVENT_TURN` turn chime, `EVENT_NEW_MAP` map sound, `EVENT_MATCH_END`
+  win fanfare/draw + results music). Per-weapon launch/flight/impact recipes
+  cover all 20 weapons; flight loop playbackRate/gain follow shell speed from
+  `df_shell_audio`, delayed effects (Sky Lance beam, Meteor Call, Vortex, Echo)
+  play warning loops driven by `df_audio_fx` and impacts from real events
+  (Cinder Flow droplets / Echo second blast / meteor strikes trigger their own
+  `EVENT_EXPLODED`). Practice "sound test" (`Y` key or SOUND TEST button, host
+  only, cancelled by gameplay input/mode switch/hidden tab) plays all 77 named
+  sounds in order with an on-screen label. Offline renders use
+  `OfflineAudioContext` for `tools/audio-check.mjs`.
 - **Wasm ABI** (`src/app/exports.blood`): every export is `df_*`; a match lives
   behind an opaque `u64` handle (`df_new(seed)`, `df_free(handle)`); state is
   borrowed with `std.hot.try_box_take` and restored with
@@ -285,6 +320,12 @@ Before calling a change done: `blood check`, `blood lint`,
     2 flashes off, 4 VFX off); `df_vfx_debug(handle) -> u64` packs particle
     count 0..15, rings 16..23, scorch 24..31, flags 32..39, recoil P1 40..43,
     muzzle flash P1 44..47, hit flash P1 48..51, hit flash P2 52..55.
+  - `df_shell_audio(handle) -> u64` (read-only cosmetic hint): first active
+    projectile packed x 0..9, y 10..19, speed px/s 20..31, weapon 32..36,
+    kind 37..39, active bit 40; 0 when no shell is active.
+  - `df_audio_fx(handle) -> u64` (read-only cosmetic hint): first active delayed
+    effect kind 0..2 (0 none, 1 echo, 2 meteor, 3 beam, 4 vortex, 5 chain),
+    x 3..12, y 13..22, weapon 23..27, timer 28..39; 0 when none.
   - Test-only: `df_test_scenario(handle, id)` (ids 0..6), `df_test_setup`,
     `df_test_tank`, `df_test_fill`, `df_test_impact(handle, weapon, x, y)`,
     `df_debug_solid`, `df_terrain_hash`.
@@ -319,23 +360,38 @@ src/core/sim.blood         Game state, modes, loadouts, selection, projectiles, 
 src/app/render.blood       RGBA software renderer (sky, ridges, strata, dirt, tanks, trails/shells, fx, edge markers)
 src/app/exports.blood      df_* Wasm exports
 tests/*_tests.blood        VM tests (rng, terrain, ballistics, scoring, settle, sim, match, weapons, terrain_weapons, energy_weapons, vfx, demo)
-web/index.html, host.js, audio.js   thin browser host, weapon card + mode toggle, Web Audio synth per weapon (no assets)
+web/index.html, host.js, audio.js   thin browser host, weapon card + mode toggle, synthesized Web Audio engine + mixer/music/sound test (no assets)
 web/dustfall.wasm          build output (gitignored)
 tools/build.mjs            blood build wrapper
 tools/run.mjs              build + static server + open browser
-tools/wasm-check.mjs       Node checks against the real Wasm module (incl. full match parity)
-tools/play-test.mjs        headless Chrome CDP test: buttons, keys, full match, results, rematch, FPS, screenshots
+tools/wasm-check.mjs       Node checks against the real Wasm module (incl. full match parity and audio-hint parity)
+tools/play-test.mjs        headless Chrome CDP test: buttons, keys, full match, results, rematch, mixer, sound test, FPS, screenshots
+tools/audio-check.mjs      headless Chrome offline audio renders, live voice/node baseline, suspend, stopAll, mixer persistence
+tools/leak-check.mjs       multi-match memory/audio-node/listener/FPS probe
 docs/                      PLAN.md, capability.md, blood-version.md, blood-issues.md, screenshots/
 experiments/capability/    Phase 1 capability probes (separate packages, not part of game)
 ```
 
-### Where things go next (Phase 5+, not yet built)
+### Where things go next (Phase 6+, not yet built)
 
-- Phase 5 Audio: flight whistle, richer per-weapon layers, music loop, mixer,
-  mute/volume controls (current Web Audio synth has 20 per-weapon recipes and
-  generic launch/explosion/dirt/chime/fanfare).
-- No draft, AI or menu yet (Phases 6+).
+- Phase 6 Game flow and AI: menu, draft screen, AI levels, results flow,
+  settings screen (no draft, AI or menu yet).
 - Tests go in `tests/<area>_tests.blood` with `namespace dustfall.tests.<area>`.
+
+## Test coverage map (Phase 5 Audio DONE WHEN)
+
+| Requirement | Evidence |
+|---|---|
+| Audit existing sounds; 20 weapons have recognizable launch, flight and impact; delayed weapons match visual timing | `tools/audio-check.mjs` renders all 77 named sounds via OfflineAudioContext (min RMS 0.036, worst peak 0.693, 0 clipping, 0 silent); `play-test.mjs` checks all 20 weapon cards/sounds, demo 20/20, Echo blocked barrel single blast; delayed effects drive `df_audio_fx` warnings (beam/meteor/vortex/echo) and real `EVENT_EXPLODED` impacts (Cinder droplets, Echo 2nd blast, Meteor strikes) |
+| Layered explosions sized to blast (low thump, noise burst, debris tail) | `synthImpact` layers low sine thump, filtered noise burst, crack and seeded debris tail scaled by blast radius; offline render + 8-impact stress mix through limiter: peak 0.878, 0 clipping, RMS 0.253 |
+| Shell whistle follows speed; tank move, hit, dirt settling, wind ambience, UI, turn change, low-score, win sounds | Flight loop playbackRate/gain driven by `df_shell_audio` speed + screen pan; event mappings in host; sound test plays all named extras (Tank move, Tank hit, Low score, Dirt settle, Settle thud, Wind ambience, UI click, Turn change, New map, Win fanfare, Draw chord) |
+| Original generative gameplay/results music, quieter than effects, ducked under big blasts | `synthMusic` seeded 8 s gameplay / 6 s results loops, normalized bed under SFX; `play-test.mjs`: results switch music loop, ducks 34 during full match |
+| Mixer: master, music, effects + mute saved in localStorage | `play-test.mjs`: sliders/mute update engine, labels and localStorage, restore defaults; `audio-check.mjs`: save to localStorage and restore on reload |
+| Limit simultaneous voices, limiter, pan by screen position, pitch variation, clean stopAll, suspend when hidden | `MAX_VOICES=24` oldest-steal + DynamicsCompressor limiter + StereoPanner + random pitch in `web/audio.js`; `audio-check.mjs`: voices rise and return to baseline, tab hidden suspends and visible resumes, stopAll disconnects to persistent baseline (next frame rebeds); `leak-check.mjs --matches 5`: liveGains stable at 6, live sources 2 after each match, listeners persistent 49 / transient 1, DOM 140, heap bounded, FPS ~130–145 |
+| Sound is cosmetic: identical results audio on/off | `wasm-check.mjs`: audio hints polled every step of the full 20-weapon match gives identical hash/scores/steps/fired order; audio only reads events/hints |
+| Practice sound test plays every sound by name | `play-test.mjs`: SOUND TEST button plays all 77 names in order with label (screenshot `phase5-sound-test.png`), all 23 sound key groups increment, returns to 2 voices / 11 nodes; `sound-test` disabled in match |
+| No clipping / no silent sounds offline | `tools/audio-check.mjs` + `docs/screenshots/audio-check.json` |
+| Voice/node counts return to baseline after a match; frame times no worse | `play-test.mjs`: Rematch leaves 2 voices / 11 live nodes / 0 SFX voices, post-match FPS passes; `leak-check.mjs`; `play-test` start/stress/post-match FPS all pass (avg 116–131 fps) |
 
 ## Test coverage map (Phase 4 VFX DONE WHEN)
 

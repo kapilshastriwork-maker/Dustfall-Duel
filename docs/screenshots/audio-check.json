@@ -1,0 +1,961 @@
+{
+  "startedAt": "2026-12-25T00:59:11.876Z",
+  "sounds": [
+    {
+      "name": "Thumper launch",
+      "key": "L:0",
+      "seconds": 0.22,
+      "peak": 0.2767,
+      "rms": 0.0935,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Thumper flight",
+      "key": "F:0",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.1917,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Thumper impact",
+      "key": "I:0",
+      "seconds": 0.99,
+      "peak": 0.5979,
+      "rms": 0.21984,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Big Anvil launch",
+      "key": "L:1",
+      "seconds": 0.36,
+      "peak": 0.2892,
+      "rms": 0.07735,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Big Anvil flight",
+      "key": "F:1",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.16271,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Big Anvil impact",
+      "key": "I:1",
+      "seconds": 1.25,
+      "peak": 0.6934,
+      "rms": 0.25755,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Pinpoint launch",
+      "key": "L:2",
+      "seconds": 0.1,
+      "peak": 0.2668,
+      "rms": 0.0787,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Pinpoint flight",
+      "key": "F:2",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.22225,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Pinpoint impact",
+      "key": "I:2",
+      "seconds": 0.76,
+      "peak": 0.5694,
+      "rms": 0.21182,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Trident launch",
+      "key": "L:3",
+      "seconds": 0.26,
+      "peak": 0.474,
+      "rms": 0.10565,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Trident flight",
+      "key": "F:3",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.13517,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Trident impact",
+      "key": "I:3",
+      "seconds": 0.89,
+      "peak": 0.6412,
+      "rms": 0.22671,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Hailstorm launch",
+      "key": "L:4",
+      "seconds": 0.28,
+      "peak": 0.2976,
+      "rms": 0.08866,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Hailstorm flight",
+      "key": "F:4",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.13195,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Hailstorm impact",
+      "key": "I:4",
+      "seconds": 0.78,
+      "peak": 0.5722,
+      "rms": 0.2063,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Lantern Rain launch",
+      "key": "L:5",
+      "seconds": 0.3,
+      "peak": 0.4027,
+      "rms": 0.10613,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Lantern Rain flight",
+      "key": "F:5",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.16112,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Lantern Rain impact",
+      "key": "I:5",
+      "seconds": 0.84,
+      "peak": 0.6801,
+      "rms": 0.22367,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Skipjack launch",
+      "key": "L:6",
+      "seconds": 0.24,
+      "peak": 0.2906,
+      "rms": 0.0923,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Skipjack flight",
+      "key": "F:6",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.14685,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Skipjack impact",
+      "key": "I:6",
+      "seconds": 0.94,
+      "peak": 0.6721,
+      "rms": 0.22688,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Tumbler launch",
+      "key": "L:7",
+      "seconds": 0.28,
+      "peak": 0.2842,
+      "rms": 0.07704,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Tumbler flight",
+      "key": "F:7",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.14233,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Tumbler impact",
+      "key": "I:7",
+      "seconds": 0.94,
+      "peak": 0.6415,
+      "rms": 0.22897,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Mole launch",
+      "key": "L:8",
+      "seconds": 0.3,
+      "peak": 0.3049,
+      "rms": 0.07168,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Mole flight",
+      "key": "F:8",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.11298,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Mole impact",
+      "key": "I:8",
+      "seconds": 0.81,
+      "peak": 0.6391,
+      "rms": 0.23043,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Scoop launch",
+      "key": "L:9",
+      "seconds": 0.3,
+      "peak": 0.2625,
+      "rms": 0.07436,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Scoop flight",
+      "key": "F:9",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.13808,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Scoop impact",
+      "key": "I:9",
+      "seconds": 1.3,
+      "peak": 0.6644,
+      "rms": 0.23848,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Mudslinger launch",
+      "key": "L:10",
+      "seconds": 0.28,
+      "peak": 0.279,
+      "rms": 0.08537,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Mudslinger flight",
+      "key": "F:10",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.12729,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Mudslinger impact",
+      "key": "I:10",
+      "seconds": 1.15,
+      "peak": 0.6585,
+      "rms": 0.21685,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Spire launch",
+      "key": "L:11",
+      "seconds": 0.3,
+      "peak": 0.2753,
+      "rms": 0.097,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Spire flight",
+      "key": "F:11",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.15343,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Spire impact",
+      "key": "I:11",
+      "seconds": 0.91,
+      "peak": 0.5894,
+      "rms": 0.21778,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Cinder Flow launch",
+      "key": "L:12",
+      "seconds": 0.32,
+      "peak": 0.2819,
+      "rms": 0.06697,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Cinder Flow flight",
+      "key": "F:12",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.10807,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Cinder Flow impact",
+      "key": "I:12",
+      "seconds": 0.73,
+      "peak": 0.6818,
+      "rms": 0.22696,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Sky Lance launch",
+      "key": "L:13",
+      "seconds": 0.3,
+      "peak": 0.3435,
+      "rms": 0.09876,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Sky Lance flight",
+      "key": "F:13",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.12606,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Sky Lance impact",
+      "key": "I:13",
+      "seconds": 0.89,
+      "peak": 0.5874,
+      "rms": 0.20225,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Arc Coil launch",
+      "key": "L:14",
+      "seconds": 0.22,
+      "peak": 0.3782,
+      "rms": 0.11082,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Arc Coil flight",
+      "key": "F:14",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.09939,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Arc Coil impact",
+      "key": "I:14",
+      "seconds": 0.81,
+      "peak": 0.6622,
+      "rms": 0.2019,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Seeker launch",
+      "key": "L:15",
+      "seconds": 0.26,
+      "peak": 0.2731,
+      "rms": 0.1003,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Seeker flight",
+      "key": "F:15",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.15578,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Seeker impact",
+      "key": "I:15",
+      "seconds": 0.91,
+      "peak": 0.6524,
+      "rms": 0.21768,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Shove launch",
+      "key": "L:16",
+      "seconds": 0.22,
+      "peak": 0.2765,
+      "rms": 0.08255,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Shove flight",
+      "key": "F:16",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.13706,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Shove impact",
+      "key": "I:16",
+      "seconds": 1.02,
+      "peak": 0.5973,
+      "rms": 0.21321,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Vortex launch",
+      "key": "L:17",
+      "seconds": 0.32,
+      "peak": 0.2678,
+      "rms": 0.08039,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Vortex flight",
+      "key": "F:17",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.12317,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Vortex impact",
+      "key": "I:17",
+      "seconds": 1.12,
+      "peak": 0.6855,
+      "rms": 0.2358,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Echo launch",
+      "key": "L:18",
+      "seconds": 0.34,
+      "peak": 0.4101,
+      "rms": 0.11398,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Echo flight",
+      "key": "F:18",
+      "seconds": 1,
+      "peak": 0.3835,
+      "rms": 0.14044,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Echo impact",
+      "key": "I:18",
+      "seconds": 0.97,
+      "peak": 0.6848,
+      "rms": 0.23298,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Meteor Call launch",
+      "key": "L:19",
+      "seconds": 0.4,
+      "peak": 0.2738,
+      "rms": 0.07302,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Meteor Call flight",
+      "key": "F:19",
+      "seconds": 1,
+      "peak": 0.3738,
+      "rms": 0.11408,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Meteor Call impact",
+      "key": "I:19",
+      "seconds": 1.3,
+      "peak": 0.6846,
+      "rms": 0.238,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Sky Lance warning",
+      "key": "WARN:beam",
+      "seconds": 1,
+      "peak": 0.3221,
+      "rms": 0.12933,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Meteor Call warning",
+      "key": "WARN:meteor",
+      "seconds": 1,
+      "peak": 0.3122,
+      "rms": 0.10083,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Vortex warning",
+      "key": "WARN:vortex",
+      "seconds": 1,
+      "peak": 0.3217,
+      "rms": 0.12024,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Echo warning",
+      "key": "WARN:echo",
+      "seconds": 1,
+      "peak": 0.3221,
+      "rms": 0.0858,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Tank move",
+      "key": "MOVE",
+      "seconds": 0.18,
+      "peak": 0.3534,
+      "rms": 0.0955,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Tank hit",
+      "key": "HIT",
+      "seconds": 0.5,
+      "peak": 0.3192,
+      "rms": 0.05931,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Low score",
+      "key": "LOW",
+      "seconds": 0.13,
+      "peak": 0.1893,
+      "rms": 0.06427,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Dirt settle",
+      "key": "DIRT",
+      "seconds": 0.95,
+      "peak": 0.5886,
+      "rms": 0.095,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Settle thud",
+      "key": "THUD",
+      "seconds": 0.26,
+      "peak": 0.2347,
+      "rms": 0.07438,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Wind ambience",
+      "key": "WIND",
+      "seconds": 4,
+      "peak": 0.3451,
+      "rms": 0.0725,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "UI click",
+      "key": "CLICK",
+      "seconds": 0.06,
+      "peak": 0.1549,
+      "rms": 0.03637,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Turn change",
+      "key": "TURN",
+      "seconds": 0.38,
+      "peak": 0.5748,
+      "rms": 0.12099,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "New map",
+      "key": "MAP",
+      "seconds": 0.48,
+      "peak": 0.439,
+      "rms": 0.094,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Win fanfare",
+      "key": "WIN",
+      "seconds": 1.45,
+      "peak": 0.5881,
+      "rms": 0.14569,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Draw chord",
+      "key": "DRAW",
+      "seconds": 0.95,
+      "peak": 0.5834,
+      "rms": 0.1255,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Music gameplay",
+      "key": "MUSIC_GAME",
+      "seconds": 8,
+      "peak": 0.4218,
+      "rms": 0.09137,
+      "clipping": 0,
+      "silent": false
+    },
+    {
+      "name": "Music results",
+      "key": "MUSIC_RESULT",
+      "seconds": 6,
+      "peak": 0.4218,
+      "rms": 0.08971,
+      "clipping": 0,
+      "silent": false
+    }
+  ],
+  "soundCount": 77,
+  "mix": {
+    "count": 8,
+    "peak": 0.8776,
+    "rms": 0.25292,
+    "clipping": 0,
+    "silent": false
+  },
+  "burst": {
+    "hasContext": true,
+    "state": "running",
+    "mixer": {
+      "master": 0.8,
+      "music": 0.45,
+      "sfx": 0.85,
+      "muted": false
+    },
+    "musicMode": "game",
+    "voices": 26,
+    "sfxVoices": 24,
+    "peakVoices": 24,
+    "createdVoices": 46,
+    "liveNodes": 83,
+    "persistentNodes": 5,
+    "musicNodes": 3,
+    "ambienceNodes": 3,
+    "flight": "",
+    "fx": "",
+    "ducks": 0,
+    "played": {
+      "thump": 0,
+      "boom": 0,
+      "fanfare": 0,
+      "I:1": 46
+    },
+    "weapons": {},
+    "buffersCached": 77
+  },
+  "live": {
+    "base": {
+      "hasContext": true,
+      "state": "running",
+      "mixer": {
+        "master": 0.8,
+        "music": 0.45,
+        "sfx": 0.85,
+        "muted": false
+      },
+      "musicMode": "game",
+      "voices": 2,
+      "sfxVoices": 0,
+      "peakVoices": 0,
+      "createdVoices": 0,
+      "liveNodes": 11,
+      "persistentNodes": 5,
+      "musicNodes": 3,
+      "ambienceNodes": 3,
+      "flight": "",
+      "fx": "",
+      "ducks": 0,
+      "played": {
+        "thump": 0,
+        "boom": 0,
+        "fanfare": 0
+      },
+      "weapons": {},
+      "buffersCached": 77
+    },
+    "busy": {
+      "hasContext": true,
+      "state": "running",
+      "mixer": {
+        "master": 0.8,
+        "music": 0.45,
+        "sfx": 0.85,
+        "muted": false
+      },
+      "musicMode": "game",
+      "voices": 8,
+      "sfxVoices": 6,
+      "peakVoices": 6,
+      "createdVoices": 6,
+      "liveNodes": 29,
+      "persistentNodes": 5,
+      "musicNodes": 3,
+      "ambienceNodes": 3,
+      "flight": "",
+      "fx": "",
+      "ducks": 0,
+      "played": {
+        "thump": 0,
+        "boom": 0,
+        "fanfare": 0,
+        "I:1": 6
+      },
+      "weapons": {},
+      "buffersCached": 77
+    },
+    "after": {
+      "hasContext": true,
+      "state": "running",
+      "mixer": {
+        "master": 0.8,
+        "music": 0.45,
+        "sfx": 0.85,
+        "muted": false
+      },
+      "musicMode": "game",
+      "voices": 2,
+      "sfxVoices": 0,
+      "peakVoices": 6,
+      "createdVoices": 6,
+      "liveNodes": 11,
+      "persistentNodes": 5,
+      "musicNodes": 3,
+      "ambienceNodes": 3,
+      "flight": "",
+      "fx": "",
+      "ducks": 0,
+      "played": {
+        "thump": 0,
+        "boom": 0,
+        "fanfare": 0,
+        "I:1": 6
+      },
+      "weapons": {},
+      "buffersCached": 77
+    },
+    "hiddenState": {
+      "hasContext": true,
+      "state": "suspended",
+      "mixer": {
+        "master": 0.8,
+        "music": 0.45,
+        "sfx": 0.85,
+        "muted": false
+      },
+      "musicMode": "game",
+      "voices": 2,
+      "sfxVoices": 0,
+      "peakVoices": 24,
+      "createdVoices": 46,
+      "liveNodes": 11,
+      "persistentNodes": 5,
+      "musicNodes": 3,
+      "ambienceNodes": 3,
+      "flight": "",
+      "fx": "",
+      "ducks": 0,
+      "played": {
+        "thump": 0,
+        "boom": 0,
+        "fanfare": 0,
+        "I:1": 46
+      },
+      "weapons": {},
+      "buffersCached": 77
+    },
+    "resumed": {
+      "hasContext": true,
+      "state": "running",
+      "mixer": {
+        "master": 0.8,
+        "music": 0.45,
+        "sfx": 0.85,
+        "muted": false
+      },
+      "musicMode": "game",
+      "voices": 2,
+      "sfxVoices": 0,
+      "peakVoices": 24,
+      "createdVoices": 46,
+      "liveNodes": 11,
+      "persistentNodes": 5,
+      "musicNodes": 3,
+      "ambienceNodes": 3,
+      "flight": "",
+      "fx": "",
+      "ducks": 0,
+      "played": {
+        "thump": 0,
+        "boom": 0,
+        "fanfare": 0,
+        "I:1": 46
+      },
+      "weapons": {},
+      "buffersCached": 77
+    },
+    "stopped": {
+      "hasContext": true,
+      "state": "running",
+      "mixer": {
+        "master": 0.8,
+        "music": 0.45,
+        "sfx": 0.85,
+        "muted": false
+      },
+      "musicMode": "game",
+      "voices": 0,
+      "sfxVoices": 0,
+      "peakVoices": 24,
+      "createdVoices": 46,
+      "liveNodes": 5,
+      "persistentNodes": 5,
+      "musicNodes": 0,
+      "ambienceNodes": 0,
+      "flight": "",
+      "fx": "",
+      "ducks": 0,
+      "played": {
+        "thump": 0,
+        "boom": 0,
+        "fanfare": 0,
+        "I:1": 46
+      },
+      "weapons": {},
+      "buffersCached": 77
+    },
+    "rebedded": {
+      "hasContext": true,
+      "state": "running",
+      "mixer": {
+        "master": 0.8,
+        "music": 0.45,
+        "sfx": 0.85,
+        "muted": false
+      },
+      "musicMode": "game",
+      "voices": 2,
+      "sfxVoices": 0,
+      "peakVoices": 24,
+      "createdVoices": 46,
+      "liveNodes": 11,
+      "persistentNodes": 5,
+      "musicNodes": 3,
+      "ambienceNodes": 3,
+      "flight": "",
+      "fx": "",
+      "ducks": 0,
+      "played": {
+        "thump": 0,
+        "boom": 0,
+        "fanfare": 0,
+        "I:1": 46
+      },
+      "weapons": {},
+      "buffersCached": 77
+    }
+  },
+  "mixer": {
+    "saved": "{\"master\":0.55,\"music\":0.45,\"sfx\":0.85,\"muted\":true}",
+    "restored": {
+      "mixer": {
+        "master": 0.55,
+        "music": 0.45,
+        "sfx": 0.85,
+        "muted": true
+      },
+      "slider": "55",
+      "muted": true
+    }
+  },
+  "finishedAt": "2026-12-25T00:59:21.853Z"
+}

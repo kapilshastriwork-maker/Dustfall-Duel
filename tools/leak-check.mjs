@@ -178,12 +178,12 @@ async function main() {
           vfxParticles: Number(v & 0xFFFFn), vfxRings: Number((v >> 16n) & 0xFFn), vfxScorch: Number((v >> 24n) & 0xFFn),
           coreProj: Number((d >> 40n) & 31n), coreFx: Number((d >> 45n) & 31n), coreDirt: Number((d >> 50n) & 0xFFFn),
           probeAudio: { ...p.audio }, persistentListeners: p.persistentListeners, transientListeners: p.transientListeners, probeListenerTypes: { ...p.listenerTypes }, probeRemoved: p.removed,
-          audioState: a.state, audioPlayed: a.played, audioWeapons: Object.keys(a.weapons || {}).length,
+          audioState: a.state, audioPeakVoices: a.peakVoices, audioVoices: a.voices, audioLiveNodes: a.liveNodes, audioPlayed: a.played, audioWeapons: Object.keys(a.weapons || {}).length,
         };
       })()`);
       const row = { label, ...s, fps };
       report.matches.push(row);
-      console.log(`${label}: fps ${fps.fps} (p50 ${fps.p50}, p95 ${fps.p95}, worst ${fps.worst}) | heap ${(s.jsHeap / 1048576).toFixed(1)} MB | wasm ${(s.wasmBytes / 1048576).toFixed(2)} MB | DOM ${s.domNodes}, floaters ${s.floaters} | vfx p${s.vfxParticles}/r${s.vfxRings}/s${s.vfxScorch} | audio ctx ${s.probeAudio.contexts} state ${s.audioState} src ${s.probeAudio.sources} live ${s.probeAudio.live} peak ${s.probeAudio.peak} gains ${s.probeAudio.gains} liveGains ${s.probeAudio.liveGains} | listeners persistent ${s.persistentListeners} transient ${s.transientListeners}`);
+      console.log(`${label}: fps ${fps.fps} (p50 ${fps.p50}, p95 ${fps.p95}, worst ${fps.worst}) | heap ${(s.jsHeap / 1048576).toFixed(1)} MB | wasm ${(s.wasmBytes / 1048576).toFixed(2)} MB | DOM ${s.domNodes}, floaters ${s.floaters} | vfx p${s.vfxParticles}/r${s.vfxRings}/s${s.vfxScorch} | audio ctx ${s.probeAudio.contexts} state ${s.audioState} src ${s.probeAudio.sources} live ${s.probeAudio.live} peak ${s.probeAudio.peak} gains ${s.probeAudio.gains} liveGains ${s.probeAudio.liveGains} voices ${s.audioVoices} peakVoices ${s.audioPeakVoices} liveNodes ${s.audioLiveNodes} | listeners persistent ${s.persistentListeners} transient ${s.transientListeners}`);
       return row;
     };
     await snapshot('baseline');

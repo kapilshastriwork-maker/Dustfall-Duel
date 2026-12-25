@@ -186,17 +186,29 @@
   .settings-btn { cursor: pointer; }
   .settings-btn:hover { color: var(--text); border-color: rgba(255,255,255,0.3); }
   #settings-panel {
-    position: absolute; top: 1.2cqw; right: 1.2cqw; z-index: 8; width: min(270px, 48cqw);
+    position: absolute; top: 1.2cqw; right: 1.2cqw; z-index: 8; width: min(300px, 52cqw);
     padding: 1.1cqw 1.3cqw; border-radius: 1cqw;
     background: rgba(12, 10, 32, 0.96); border: 1px solid var(--line); color: var(--text);
     font: 600 1cqw/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
   }
   #settings-panel[hidden] { display: none; }
   #settings-panel h3 { margin: 0 0 0.5cqw; font-size: 0.95cqw; letter-spacing: 0.16em; color: var(--muted); }
+  #settings-panel h3.settings-sub { margin-top: 0.8cqw; padding-top: 0.65cqw; border-top: 1px solid var(--line); }
   #settings-panel label { display: flex; align-items: center; gap: 0.6cqw; cursor: pointer; padding: 0.15cqw 0; }
-  #settings-panel input { accent-color: var(--cyan); width: 1.1cqw; height: 1.1cqw; margin: 0; }
-  #settings-panel input:disabled + span { opacity: 0.5; }
+  #settings-panel input[type="checkbox"] { accent-color: var(--cyan); width: 1.1cqw; height: 1.1cqw; margin: 0; }
+  #settings-panel input[type="checkbox"]:disabled + span { opacity: 0.5; }
+  #settings-panel .slider-row input[type="range"] { flex: 1; min-width: 0; accent-color: var(--cyan); height: 1.1cqw; margin: 0; }
+  #settings-panel .slider-row b { width: 2.8em; text-align: right; font-weight: 700; color: var(--cyan); }
   .settings-note { margin-top: 0.55cqw; font-size: 0.8cqw; line-height: 1.4; color: var(--muted); font-weight: 500; }
+
+  #sound-test-label {
+    position: absolute; top: 9%; left: 50%; transform: translateX(-50%);
+    display: none; padding: 0.55cqw 1.2cqw; border-radius: 99px;
+    background: rgba(10, 9, 28, 0.9); border: 1px solid rgba(143, 233, 255, 0.55);
+    color: var(--cyan); font: 700 0.95cqw/1.1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    letter-spacing: 0.1em; white-space: nowrap; z-index: 7; pointer-events: none;
+  }
+  #sound-test-label.show { display: block; }
 
   #toast {
     position: absolute; top: 1.4cqw; left: 50%; transform: translateX(-50%);
@@ -330,6 +342,7 @@
     <canvas id="view" width="960" height="600" aria-label="Dustfall Duel battlefield"></canvas>
     <div id="banner" aria-live="polite"></div>
     <div id="barrel-warning" role="alert">BARREL BLOCKED<small>SHOT WILL EXPLODE AT THE BARREL</small></div>
+    <div id="sound-test-label" aria-live="polite"></div>
     <div id="floaters" aria-hidden="true"></div>
     <div id="results" hidden>
       <div class="results-card">
@@ -349,6 +362,11 @@
       <label><input id="set-flashes" type="checkbox" checked><span>Flashes &amp; light</span></label>
       <label><input id="set-particles" type="checkbox"><span>Reduced particles</span></label>
       <div class="settings-note">Slow motion on hits and screen shake are off when your browser prefers reduced motion.</div>
+      <h3 class="settings-sub">AUDIO MIXER</h3>
+      <label class="slider-row"><span>Master</span><input id="vol-master" type="range" min="0" max="100" value="80"><b id="vol-master-val">80</b></label>
+      <label class="slider-row"><span>Music</span><input id="vol-music" type="range" min="0" max="100" value="45"><b id="vol-music-val">45</b></label>
+      <label class="slider-row"><span>Effects</span><input id="vol-sfx" type="range" min="0" max="100" value="85"><b id="vol-sfx-val">85</b></label>
+      <label><input id="mute-audio" type="checkbox"><span>Mute audio</span></label>
     </div>
     <div id="toast">Click or press a key to enable sound</div>
     <div id="error" role="alert"></div>
@@ -404,6 +422,7 @@
         <button id="test-pillar" class="btn" type="button" data-action="14" aria-label="Raise test pillar"><kbd>T</kbd> PILLAR</button>
         <button id="test-bury" class="btn" type="button" data-action="15" aria-label="Bury shooter with a mound"><kbd>B</kbd> BURY</button>
         <button id="demo-all" class="btn" type="button" data-action="16" aria-label="Demo all weapons"><kbd>G</kbd> DEMO ALL</button>
+        <button id="sound-test" class="btn" type="button" aria-label="Sound test"><kbd>Y</kbd> SOUND TEST</button>
         <button id="reset-map" class="btn" type="button" data-action="13" aria-label="Reset map"><kbd>R</kbd> RESET MAP</button>
       </div>
     </div>
