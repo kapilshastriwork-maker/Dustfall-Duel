@@ -9,6 +9,8 @@ export function createAudio() {
   const weaponBuffers = new Map();
   const played = { thump: 0, boom: 0, whoosh: 0, chime: 0, rumble: 0, fanfare: 0 };
   const weaponsPlayed = {};
+  const activeVoices = new Set();
+  const voiceStats = { created: 0, peak: 0 };
 
   // Per-weapon launch pitch multiplier (0..19).
   const LAUNCH_RATE = [
@@ -203,6 +205,26 @@ export function createAudio() {
     return true;
   }
 
+  // Tracks one voice and disconnects both nodes as soon as it finishes (or is stopped).
+  function startVoice(src, gain) {
+    voiceStats.created++;
+    const voice = { src, gain, done: false };
+    const finish = () => {
+      if (voice.done) return;
+      voice.done = true;
+      activeVoices.delete(voice);
+      try { src.onended = null; } catch {}
+      try { src.disconnect(); } catch {}
+      try { gain.disconnect(); } catch {}
+    };
+    voice.finish = finish;
+    activeVoices.add(voice);
+    if (activeVoices.size > voiceStats.peak) voiceStats.peak = activeVoices.size;
+    src.onended = finish;
+    src.start();
+    return voice;
+  }
+
   function play(name, gain, rate) {
     if (!ctx || ctx.state !== 'running') return;
     const src = ctx.createBufferSource();
@@ -212,7 +234,7 @@ export function createAudio() {
     g.gain.value = gain;
     src.connect(g);
     g.connect(master);
-    src.start();
+    startVoice(src, g);
     played[name]++;
   }
 
@@ -228,9 +250,17 @@ export function createAudio() {
     g.gain.value = 0.9;
     src.connect(g);
     g.connect(master);
-    src.start();
+    startVoice(src, g);
     played.boom++;
     weaponsPlayed[w] = (weaponsPlayed[w] || 0) + 1;
+  }
+
+  /// Stops every active voice immediately and disconnects its nodes.
+  function stopAll() {
+    for (const v of [...activeVoices]) {
+      try { v.src.stop(); } catch {}
+      v.finish();
+    }
   }
 
   /// Reacts to core events:
@@ -248,8 +278,11 @@ export function createAudio() {
   }
 
   function debug() {
-    return { hasContext: !!ctx, state: ctx ? ctx.state : 'none', played: { ...played }, weapons: { ...weaponsPlayed } };
+    return {
+      hasContext: !!ctx, state: ctx ? ctx.state : 'none', played: { ...played }, weapons: { ...weaponsPlayed },
+      voices: activeVoices.size, peakVoices: voiceStats.peak, createdVoices: voiceStats.created,
+    };
   }
 
-  return { unlock, onEvent, debug };
+  return { unlock, onEvent, debug, stopAll };
 }

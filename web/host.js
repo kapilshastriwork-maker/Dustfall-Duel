@@ -175,6 +175,7 @@ function sendInput(action, down) {
 
 function rematch() {
   unlockAudio();
+  audio.stopAll();
   el.floaters.replaceChildren();
   sendInput(8, true);
 }
@@ -183,6 +184,7 @@ function setMode(mode) {
   if (!ex || !handle) return;
   if (hud.phase === 1 || hud.phase === 2) return;
   unlockAudio();
+  audio.stopAll();
   ex.df_set_mode(handle, mode);
   hideResults();
   // Force every mirrored HUD bit to re-render on the next frame.
@@ -271,6 +273,11 @@ function wireButtons() {
       sendInput(action, true);
     });
   }
+  // One delegated listener removes finished floating scores (no per-floater listeners).
+  el.floaters.addEventListener('animationend', e => {
+    const t = e.target;
+    if (t && t.classList && t.classList.contains('float-score')) t.remove();
+  });
   el.rematch.addEventListener('click', rematch);
   el.modeMatch.addEventListener('click', () => setMode(0));
   el.modePractice.addEventListener('click', () => setMode(1));
@@ -310,7 +317,6 @@ function addFloater(victim, points, scorer) {
   d.style.left = Math.max(7, Math.min(93, (x / W) * 100)).toFixed(2) + '%';
   d.style.top = Math.max(12, Math.min(86, ((y - 36) / H) * 100)).toFixed(2) + '%';
   el.floaters.appendChild(d);
-  d.addEventListener('animationend', () => d.remove());
   setTimeout(() => d.remove(), 2200);
 }
 
