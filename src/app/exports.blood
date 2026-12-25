@@ -142,6 +142,15 @@ priv fn popcount10(m: u64) -> u64 {
     n
 }
 
+/// Why the last move attempt was blocked: 0 none, 1 too steep, 2 blocked
+/// (field edge, other tank, buried, or no moves left). Cosmetic HUD hint.
+@export("df_move_block")
+pub fn df_move_block(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.game.move_block.to_u32()
+}
+
 /// Tank `idx` (0 or 1) position packed as `x | (y << 16)`.
 @export("df_tank")
 pub fn df_tank(handle: u64, idx: u32) -> u32 {

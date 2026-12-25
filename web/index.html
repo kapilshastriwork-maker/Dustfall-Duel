@@ -241,6 +241,7 @@
   }
   .moves-left { color: var(--amber); letter-spacing: 0.1em; }
   .moves-left.empty { color: var(--pink); }
+  .move-reason { color: #ff9b8a; letter-spacing: 0.1em; font-weight: 700; }
   .stepper { display: flex; align-items: center; gap: 6px; }
   .readout {
     font: 700 clamp(18px, 2.1vw, 26px)/1 ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -405,7 +406,7 @@
       </div>
     </div>
     <div class="group move">
-      <span class="label">MOVE <span id="moves-left" class="moves-left">4 LEFT</span></span>
+      <span class="label">MOVE <span id="moves-left" class="moves-left">4 LEFT</span><span id="move-reason" class="move-reason" aria-live="polite"></span></span>
       <div class="stepper">
         <button id="move-left" class="btn" type="button" data-action="6" aria-label="Move left"><kbd>A</kbd> ◀</button>
         <button id="move-right" class="btn" type="button" data-action="7" aria-label="Move right">▶ <kbd>D</kbd></button>

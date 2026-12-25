@@ -84,14 +84,19 @@ and JSON evidence land in `docs/screenshots/`.
   - Two players on one screen, alternating turns; **10 volleys**, one volley is
     one shot from each player (player 1 shoots first in every volley). Each
     tank keeps its own `aim` (0..180) and `power` (0..100) in `Tank`.
-  - **Moves:** `A`/`D` or deck buttons, `MOVES_PER_MATCH = 4` per player,
-    `MOVE_PX = 24` px per move, blocked when the ground height at the target
-    or midpoint differs from the tank's row by more than
-    `MOVE_MAX_CLIMB = 14` px, when the tank would leave the field, or when
-    the target tank body contains solid dirt (`body_clear`: a buried tank
-    cannot drive through dirt until it is cleared). The slide takes
-    `MOVE_ANIM_STEPS = 12` steps; firing and further moves are blocked while
-    sliding.
+  - **Moves:** `A`/`D` or deck buttons (`A` = left, `D` = right),
+    `MOVES_PER_MATCH = 4` per player, `MOVE_PX = 24` px per move. `try_move`
+    walks the 24 px path in 1 px steps following the ground (so normal hills
+    and shallow craters are drivable); a move is blocked with no move spent
+    by the field edge, the other tank (center separation < 53 px), dirt
+    overhead in the tank's own column (buried tank), or a wall / steep
+    climb or drop where adjacent ground height changes by more than
+    `MOVE_MAX_STEP = 10` px (path or hull footprint; generated hills are
+    <= 5 px/column, shallow crater rims <= 10 px). `Game.move_block` records
+    the reason (0 none, 1 too steep, 2 blocked; exported as
+    `df_move_block`; host shows "TOO STEEP" / "BLOCKED" beside MOVE). The
+    slide takes `MOVE_ANIM_STEPS = 12` steps and samples the ground each
+    step; firing and further moves are blocked while sliding.
   - **Wind:** signed acceleration in px/s^2, `WIND_MIN..WIND_MAX = -40..40`
     (`+` blows right), added to `vx` every step of a projectile. Drawn from
     the game RNG at match start and again after each completed volley; the
@@ -313,6 +318,9 @@ and JSON evidence land in `docs/screenshots/`.
     8..15, radius 16..23, score_radius 24..31, colour 32..36, sound 37..41,
     sparks 42..49, behaviour 50..53), `df_set_mode(handle, 0 match | 1 practice)`.
   - `df_tank(handle, idx) -> u32` = `x | y << 16` (for floating score placement).
+  - `df_move_block(handle) -> u32`: reason of the last failed move attempt
+    (0 none, 1 too steep, 2 blocked: field edge / other tank / buried / no
+    moves left). Cosmetic HUD hint; set by `Game.try_move`.
   - `df_debug(handle) -> u64`: phase 0..2, impact x 3..12, impact y 13..22,
     crater px 23..38, last shot exploded bit 39, active projectiles 40..44,
     active effects 45..49, falling dirt cells 50..61 (clamped 12 bits).

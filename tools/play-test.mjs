@@ -216,6 +216,27 @@ async function main() {
     check('HUD wind arrow and number match the core wind (-40..40)', windOk && Math.abs(h0.wind) <= 40, `wind ${h0.wind} shown as ${d0.windArrow} ${d0.windValue}`);
     check('turn banner announces PLAYER 1 and VOLLEY 1 / 10', d0.bannerShown && d0.banner.includes('PLAYER 1') && d0.banner.includes('VOLLEY 1 / 10'), d0.banner.replace(/\s+/g, ' '));
 
+    // Real-match movement with real key presses and clicks: A/D and buttons drive 24 px.
+    const mv0 = await tank(0);
+    await tap('d', 'KeyD', 68);
+    await sleep(320);
+    const mvD = await tank(0), hMD = await hud();
+    await tap('a', 'KeyA', 65);
+    await sleep(320);
+    const mvA = await tank(0), hMA = await hud();
+    await clickSel('#move-right');
+    await sleep(320);
+    const mvBtnR = await tank(0), hMR = await hud();
+    await clickSel('#move-left');
+    await sleep(320);
+    const mvBtnL = await tank(0), hML = await hud();
+    check('real match: D/A keys and move buttons drive the tank 24 px each and use one move', mvD.x === mv0.x + 24 && mvA.x === mv0.x && mvBtnR.x === mv0.x + 24 && mvBtnL.x === mv0.x && hMD.moves[0] === 3 && hMA.moves[0] === 2 && hMR.moves[0] === 1 && hML.moves[0] === 0, `x ${mv0.x} -> ${mvD.x} -> ${mvA.x} -> ${mvBtnR.x} -> ${mvBtnL.x}, moves ${hMD.moves[0]},${hMA.moves[0]},${hMR.moves[0]},${hML.moves[0]}`);
+    await tap('d', 'KeyD', 68);
+    await sleep(120);
+    const mvBlocked = await tank(0), hMB = await hud();
+    const mrBlocked = await evaluate('window.dustfall.moveReason()');
+    check('blocked move uses no move, leaves the tank put and shows why', mvBlocked.x === mv0.x && hMB.moves[0] === 0 && mrBlocked === 'BLOCKED', `x ${mvBlocked.x}, moves ${hMB.moves[0]}, reason "${mrBlocked}"`);
+
     // ------------------------------------------------------- visual settings --
     await clickSel('#settings-btn');
     await sleep(80);
@@ -449,6 +470,14 @@ async function main() {
     await sleep(140);
     const pillarShape = (await solidAt(500, 440)) && (await solidAt(500, 360)) && !(await solidAt(484, 400));
     results.shotPillar = await shot('phase3-pillar.png');
+    // Driving into the pillar is blocked with a "Too steep" reason and uses no move.
+    await evaluate('window.dustfall.exports().df_test_tank(window.dustfall.handle(), 0, 470, 450, 0, 100)');
+    await sleep(100);
+    await clickSel('#move-right');
+    await sleep(140);
+    const tPillarBlocked = await tank(0);
+    const mrSteep = await evaluate('window.dustfall.moveReason()');
+    check('driving into a pillar is blocked with TOO STEEP and uses no move', tPillarBlocked.x === 470 && mrSteep === 'TOO STEEP', `x ${tPillarBlocked.x}, reason "${mrSteep}"`);
     // Place the shooter closer so a flat shot reaches the pillar before dropping below its base.
     await evaluate('window.dustfall.exports().df_test_tank(window.dustfall.handle(), 0, 300, 450, 0, 100)');
     await sleep(100);

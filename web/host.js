@@ -26,7 +26,7 @@ const el = {
   angle: $('angle'), power: $('power'), powerBar: $('power-bar'), phase: $('phase'), fps: $('fps'),
   toast: $('toast'), error: $('error'), score: [$('score0'), $('score1')], card: [$('card-p1'), $('card-p2')],
   volley: $('volley'), windbox: $('windbox'), windArrow: $('wind-arrow'), windValue: $('wind-value'),
-  movesLeft: $('moves-left'), banner: $('banner'), barrelWarning: $('barrel-warning'), floaters: $('floaters'), results: $('results'),
+  movesLeft: $('moves-left'), moveReason: $('move-reason'), banner: $('banner'), barrelWarning: $('barrel-warning'), floaters: $('floaters'), results: $('results'),
   resultsTitle: $('results-title'), resScore: [$('res-score0'), $('res-score1')], rematch: $('rematch'),
   modeMatch: $('mode-match'), modePractice: $('mode-practice'),
   weaponName: $('weapon-name'), weaponMeta: $('weapon-meta'), weaponDesc: $('weapon-desc'),
@@ -236,6 +236,23 @@ function sendInput(action, down) {
   return ex.df_input(handle, action, down);
 }
 
+let moveReasonTimer = 0;
+function showMoveReason(code) {
+  const text = code === 1 ? 'TOO STEEP' : code === 2 ? 'BLOCKED' : '';
+  if (!el.moveReason) return;
+  if (!text) { el.moveReason.textContent = ''; return; }
+  el.moveReason.textContent = text;
+  if (moveReasonTimer) clearTimeout(moveReasonTimer);
+  moveReasonTimer = setTimeout(() => { el.moveReason.textContent = ''; moveReasonTimer = 0; }, 1400);
+}
+
+function reportMoveResult(action, ok) {
+  if (action !== 6 && action !== 7) return;
+  if (ok) { showMoveReason(0); return; }
+  const code = ex && ex.df_move_block ? Number(ex.df_move_block(handle)) : 0;
+  if (code) showMoveReason(code);
+}
+
 // ------------------------------------------------------------------ input ----
 
 function rematch() {
@@ -301,6 +318,7 @@ function onKeyDown(e) {
   } else {
     // Fire (5), Move (6/7), weapon (9/10) and range tools (11..16) are one-shot presses.
     const ok = sendInput(action, true);
+    reportMoveResult(action, ok);
     if (ok) {
       if (action === 6 || action === 7) audio.tankMove(tankPos(hud.turn).x, false);
       else if (action === 11 || action === 12) audio.tankMove(tankPos(1).x, true);
@@ -356,6 +374,7 @@ function wireButtons() {
       unlockAudio();
       cancelSoundTest();
       const ok = sendInput(action, true);
+      reportMoveResult(action, ok);
       if (ok) {
         if (action === 6 || action === 7) audio.tankMove(tankPos(hud.turn).x, false);
         else if (action === 11 || action === 12) audio.tankMove(tankPos(1).x, true);
@@ -783,6 +802,8 @@ async function boot() {
     audioPlay: name => audio.playNamed(name),
     audioStopAll: () => audio.stopAll(),
     soundTest: () => ({ active: soundTestActive(), index: soundTestIdx, total: soundTestNames.length, label: el.soundTestLabel.textContent, history: [...soundTestHistory] }),
+    moveBlock: () => (ex && ex.df_move_block ? Number(ex.df_move_block(handle)) : 0),
+    moveReason: () => (el.moveReason ? el.moveReason.textContent : ''),
     vfx: () => ({
       flags: vfxFlags(), settings: { ...settings }, reducedMotion,
       stats: { ...fxStats }, slowmoActive: performance.now() < slowUntil,

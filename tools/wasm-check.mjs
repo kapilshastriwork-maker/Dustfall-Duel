@@ -97,7 +97,7 @@ const explodedCodes = ev => ev.filter(x => x.code === 2).map(x => x.c);
 
 // 1. Module shape.
 check('wasm module has zero imports', imports.length === 0, imports.map(i => i.module + '.' + i.name).join(', '));
-const required = ['df_new', 'df_free', 'df_input', 'df_step', 'df_pop_event', 'df_hud', 'df_weapons', 'df_tank', 'df_weapon_name', 'df_weapon_desc', 'df_weapon_stats', 'df_set_mode', 'df_set_vfx', 'df_vfx_debug', 'df_shell_audio', 'df_audio_fx', 'df_render', 'df_terrain_hash', 'df_debug', 'df_debug_solid', 'df_test_scenario', 'df_test_setup', 'df_test_tank', 'df_test_fill', 'df_test_impact', 'blood_alloc', 'blood_free'];
+const required = ['df_new', 'df_free', 'df_input', 'df_step', 'df_pop_event', 'df_hud', 'df_weapons', 'df_tank', 'df_move_block', 'df_weapon_name', 'df_weapon_desc', 'df_weapon_stats', 'df_set_mode', 'df_set_vfx', 'df_vfx_debug', 'df_shell_audio', 'df_audio_fx', 'df_render', 'df_terrain_hash', 'df_debug', 'df_debug_solid', 'df_test_scenario', 'df_test_setup', 'df_test_tank', 'df_test_fill', 'df_test_impact', 'blood_alloc', 'blood_free'];
 const missing = required.filter(n => typeof e[n] !== 'function');
 check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? 'missing ' + missing.join(',') : `${required.length} exports, ${bytes.length} bytes`);
 
@@ -364,6 +364,7 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   const roofBefore = e.df_debug_solid(h, 200, 410);
   const warnOn = hudOf(h).barrelBlocked;
   const moveBlocked = !e.df_input(h, 7, true);
+const moveBlockReason = e.df_move_block(h);
   e.df_input(h, 5, true);
   stepUntilTurnEnd(h);
   const dFire = debugOf(h);
@@ -374,7 +375,7 @@ check('wasm exports the full df_* ABI', missing.length === 0, missing.length ? '
   advance(h, 12);
   const tB1 = tankOf(h, 0);
   const pillarOk = !!e.df_input(h, 14, true);
-  check('buried tank: bury tool keeps body empty, barrel-blocked warning on, drive blocked, blocked barrel explodes near tank and scores for P2, drive works once cleared, Pillar tool raises a pillar', buryOk && tB0.x === 200 && tB0.y === 450 && bodySolid3 === 0 && roofBefore && warnOn && moveBlocked && dFire.x > 190 && dFire.x < 235 && dFire.y < 450 && dFire.y > 380 && huFire.scores[1] > 0 && huFire.scores[0] === 0 && warnOff && moveOk && tB1.x === 224 && pillarOk && e.df_debug_solid(h, 512, 440) && e.df_debug_solid(h, 512, 360) && !e.df_debug_solid(h, 496, 400), JSON.stringify({ buryOk, bodySolid3, warnOn, moveBlocked, fire: [dFire.x, dFire.y], scores: huFire.scores, warnOff, moveOk, x: tB1.x, pillarOk }));
+  check('buried tank: bury tool keeps body empty, barrel-blocked warning on, drive blocked, blocked barrel explodes near tank and scores for P2, drive works once cleared, Pillar tool raises a pillar', buryOk && tB0.x === 200 && tB0.y === 450 && bodySolid3 === 0 && roofBefore && warnOn && moveBlocked && moveBlockReason === 2 && e.df_move_block(h) === 0 && dFire.x > 190 && dFire.x < 235 && dFire.y < 450 && dFire.y > 380 && huFire.scores[1] > 0 && huFire.scores[0] === 0 && warnOff && moveOk && tB1.x === 224 && pillarOk && e.df_debug_solid(h, 512, 440) && e.df_debug_solid(h, 512, 360) && !e.df_debug_solid(h, 496, 400), JSON.stringify({ buryOk, bodySolid3, warnOn, moveBlocked, moveBlockReason, fire: [dFire.x, dFire.y], scores: huFire.scores, warnOff, moveOk, x: tB1.x, pillarOk }));
 
   // Edge effects stay in bounds.
   e.df_test_setup(h, 11, 200, 800, 45, 60, 0);

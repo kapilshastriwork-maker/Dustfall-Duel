@@ -51,9 +51,10 @@ pub const MAX_VOLLEYS: u32 = 10
 pub const MOVES_PER_MATCH: u32 = 4
 /// Horizontal distance of one move, in pixels.
 pub const MOVE_PX: i32 = 24
-/// A move is blocked when the ground height changes by more than this many pixels
-/// (at the target or at the midpoint of the step).
-pub const MOVE_MAX_CLIMB: i32 = 14
+/// Maximum ground height change between adjacent 1 px columns that a tank can
+/// drive over (normal hills are <= 5 px/column, shallow crater rims <= 10 px;
+/// walls/pillars/steep cliffs are much larger).
+pub const MOVE_MAX_STEP: i32 = 10
 /// Steps the tank slide animation takes (12 / 120 = 0.1 s).
 pub const MOVE_ANIM_STEPS: u32 = 12
 

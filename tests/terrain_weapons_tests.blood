@@ -290,6 +290,7 @@ test "terrain weapons: buried tank aims and fires; blocked barrel hurts owner; d
     assert g.tanks[0].power == 61
     // ...but it cannot drive through the dirt.
     assert !g.try_move(1)
+    assert g.move_block == dustfall.sim.MOVE_BLOCK_BLOCKED
     assert g.tanks[0].x == 200
     // Firing is blocked at the barrel: the shot explodes near the tank and hurts its owner.
     assert g.fire()

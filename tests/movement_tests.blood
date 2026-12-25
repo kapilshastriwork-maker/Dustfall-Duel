@@ -1,0 +1,168 @@
+namespace dustfall.tests.movement
+
+priv fn finish_move(mut g: dustfall.sim.Game) {
+    for _ in 0..dustfall.field.MOVE_ANIM_STEPS {
+        g.step()
+    }
+}
+
+priv fn reset_movement(mut g: dustfall.sim.Game) {
+    g.mode = .Match
+    g.phase = .Aiming
+    g.turn = 0
+    g.volley = 0
+    g.winner = dustfall.sim.WINNER_NONE
+    g.moves_left = [4u32, 4u32]
+    g.move_anim = dustfall.sim.MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 }
+    g.move_block = dustfall.sim.MOVE_BLOCK_NONE
+    g.tank_falling = [false, false]
+    g.dirt.clear()
+    g.hold = 0
+    g.aim_accum = 0
+}
+
+test "movement: flat ground, wall, edge, other tank and blocked reasons" {
+    let g = dustfall.sim.Game.new(7)
+    assert g.load_scenario(0)
+    // Flat ground: 24 px right, one move used; 24 px left, second move used.
+    assert g.try_move(1)
+    assert g.move_block == dustfall.sim.MOVE_BLOCK_NONE
+    assert g.moves_left[0] == 3
+    finish_move(mut g)
+    assert g.tanks[0].x == 224 && g.tanks[0].y == 450
+    assert g.try_move(-1)
+    finish_move(mut g)
+    assert g.tanks[0].x == 200 && g.tanks[0].y == 450 && g.moves_left[0] == 2
+
+    // Field edges: blocked, no move used.
+    reset_movement(mut g)
+    g.tanks[0] = dustfall.tank.Tank { x: 30, y: 450, aim: 45, power: 60, color: 0 }
+    assert !g.try_move(-1)
+    assert g.move_block == dustfall.sim.MOVE_BLOCK_BLOCKED
+    assert g.moves_left[0] == 4 && g.tanks[0].x == 30
+    g.tanks[0] = dustfall.tank.Tank { x: 920, y: 450, aim: 45, power: 60, color: 0 }
+    assert !g.try_move(1)
+    assert g.move_block == dustfall.sim.MOVE_BLOCK_BLOCKED
+    assert g.moves_left[0] == 4 && g.tanks[0].x == 920
+
+    // The other tank blocks the path; moving away still works.
+    reset_movement(mut g)
+    g.tanks = [
+        dustfall.tank.Tank { x: 400, y: 450, aim: 45, power: 60, color: 0 },
+        dustfall.tank.Tank { x: 460, y: 450, aim: 135, power: 70, color: 1 },
+    ]
+    assert !g.try_move(1)
+    assert g.move_block == dustfall.sim.MOVE_BLOCK_BLOCKED
+    assert g.moves_left[0] == 4 && g.tanks[0].x == 400 && !g.move_anim.active
+    assert g.try_move(-1)
+    finish_move(mut g)
+    assert g.tanks[0].x == 376 && g.moves_left[0] == 3
+
+    // Wall / pillar: vertical 70 px step in the hull footprint is too steep.
+    reset_movement(mut g)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(0, 450, 959, 599, true)
+    g.terrain.fill_rect(300, 380, 329, 449, true)
+    g.tanks = [
+        dustfall.tank.Tank { x: 250, y: 450, aim: 45, power: 60, color: 0 },
+        dustfall.tank.Tank { x: 800, y: 450, aim: 135, power: 70, color: 1 },
+    ]
+    assert !g.try_move(1)
+    assert g.move_block == dustfall.sim.MOVE_BLOCK_STEEP
+    assert g.moves_left[0] == 4 && g.tanks[0].x == 250 && !g.move_anim.active
+}
+
+test "movement: gentle 10 px slope is drivable and follows the ground" {
+    let g = dustfall.sim.Game.new(7)
+    assert g.load_scenario(0)
+    reset_movement(mut g)
+    g.terrain = dustfall.terrain.Terrain.empty()
+    g.terrain.fill_rect(400, 450, 499, 599, true)
+    g.terrain.fill_rect(500, 440, 599, 599, true)
+    g.tanks = [
+        dustfall.tank.Tank { x: 476, y: 450, aim: 45, power: 60, color: 0 },
+        dustfall.tank.Tank { x: 800, y: 440, aim: 135, power: 70, color: 1 },
+    ]
+    assert g.try_move(1)
+    finish_move(mut g)
+    assert g.tanks[0].x == 500 && g.tanks[0].y == 440 && g.moves_left[0] == 3
+}
+
+test "movement: shallow Thumper crater is drivable" {
+    let g = dustfall.sim.Game.new(7)
+    assert g.load_scenario(0)
+    g.test_impact(dustfall.weapons.W_THUMPER, 634, 450)
+    let guard: u32 = 0
+    while g.phase != .Aiming && guard < 2000 {
+        g.step()
+        guard += 1
+    }
+    assert g.phase == .Aiming
+    let c0 = g.terrain.surface_y(580)
+    g.tanks[0] = dustfall.tank.Tank { x: 580, y: c0, aim: 45, power: 60, color: 0 }
+    g.tanks[1] = dustfall.tank.Tank { x: 800, y: g.terrain.surface_y(800), aim: 135, power: 70, color: 1 }
+    reset_movement(mut g)
+    assert g.try_move(1)
+    finish_move(mut g)
+    assert g.tanks[0].x == 604
+    assert g.tanks[0].y == g.terrain.surface_y(604) && g.tanks[0].y > 450
+    assert g.moves_left[0] == 3
+    assert g.try_move(1)
+    finish_move(mut g)
+    assert g.tanks[0].x == 628 && g.tanks[0].y == g.terrain.surface_y(628)
+}
+
+priv fn drive_seed(mut g: dustfall.sim.Game, seed: u64) {
+    let rng = dustfall.rng.Rng.new(seed)
+    let px = rng.range_i32(110, 180)
+    let ex = rng.range_i32(780, 850)
+    let terrain = dustfall.terrain.Terrain.generate(mut rng, px, ex)
+    let t0 = dustfall.tank.Tank.at(px, terrain, 45, 70, 0)
+    let t1 = dustfall.tank.Tank.at(ex, terrain, 135, 70, 1)
+    g.terrain = terrain
+    g.tanks = [t0, t1]
+    reset_movement(mut g)
+    // Player 1 drives 4 moves (96 px) right over the hills, following the ground.
+    let k: i32 = 0
+    while k < 4 {
+        assert g.try_move(1)
+        finish_move(mut g)
+        k += 1
+        let want_x = px + k * dustfall.field.MOVE_PX
+        assert g.tanks[0].x == want_x
+        assert g.tanks[0].y == g.terrain.surface_y(want_x)
+        assert g.moves_left[0] == (4 - k).to_u32()
+    }
+    // Player 2 can drive left over the hills too.
+    reset_movement(mut g)
+    g.turn = 1
+    assert g.try_move(-1)
+    finish_move(mut g)
+    assert g.tanks[1].x == ex - dustfall.field.MOVE_PX
+    assert g.tanks[1].y == g.terrain.surface_y(ex - dustfall.field.MOVE_PX)
+    assert g.moves_left[1] == 3 && g.moves_left[0] == 4
+}
+
+test "movement: generated hills are drivable across seeds 1 and 2" {
+    let g = dustfall.sim.Game.new(1)
+    drive_seed(mut g, 1)
+    drive_seed(mut g, 2)
+}
+
+test "movement: generated hills are drivable across seeds 3 and 7" {
+    let g = dustfall.sim.Game.new(1)
+    drive_seed(mut g, 3)
+    drive_seed(mut g, 7)
+}
+
+test "movement: generated hills are drivable across seeds 42 and 55" {
+    let g = dustfall.sim.Game.new(1)
+    drive_seed(mut g, 42)
+    drive_seed(mut g, 55)
+}
+
+test "movement: generated hills are drivable across seeds 777 and 2024" {
+    let g = dustfall.sim.Game.new(1)
+    drive_seed(mut g, 777)
+    drive_seed(mut g, 2024)
+}

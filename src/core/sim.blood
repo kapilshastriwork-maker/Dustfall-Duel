@@ -60,6 +60,10 @@ pub const INPUT_TEST_BURY: u32 = 15
 pub const INPUT_DEMO: u32 = 16
 /// Steps between demo weapons in the practice "demo all weapons" run.
 const DEMO_GAP: u16 = 24
+/// Why the last move attempt failed (0 none, 1 too steep, 2 blocked).
+pub const MOVE_BLOCK_NONE: u8 = 0
+pub const MOVE_BLOCK_STEEP: u8 = 1
+pub const MOVE_BLOCK_BLOCKED: u8 = 2
 
 /// Events emitted by the core. Each event is packed as
 /// `code | a << 8 | b << 24 | c << 40` (three 16-bit fields).
@@ -171,6 +175,8 @@ pub struct Game {
     pub tank_fall_vy: [i64; 2]
     pub tank_falling: [bool; 2]
     pub move_anim: MoveAnim
+    /// Reason code of the last failed move attempt (0 none, 1 too steep, 2 blocked).
+    pub move_block: u8
     pub hold: u32
     pub aim_accum: u32
     pub events: Vec<u64>
@@ -273,6 +279,7 @@ pub fn Game.new(seed: u64) -> Game {
         tank_fall_vy: [0i64, 0i64],
         tank_falling: [false, false],
         move_anim: MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 },
+        move_block: MOVE_BLOCK_NONE,
         hold: 0,
         aim_accum: 0,
         events: Vec.with_capacity<u64>(64),
@@ -298,6 +305,11 @@ pub fn Game.new(seed: u64) -> Game {
 /// Host input. In flight or while settling every action is ignored. In Results only
 /// Rematch is accepted.
 pub fn Game.input(mut g: Game, action: u32, down: bool) -> bool {
+    // Clear a stale move-block reason whenever a move action is pressed; a real
+    // failed try_move below sets it again.
+    if down && (action == INPUT_MOVE_LEFT || action == INPUT_MOVE_RIGHT) {
+        g.move_block = MOVE_BLOCK_NONE
+    }
     if g.phase == .Results {
         if action == INPUT_REMATCH && down { return g.rematch() }
         return false
@@ -529,28 +541,72 @@ pub fn Game.fire(mut g: Game) -> bool {
 }
 
 /// Tries to move the active tank one step left (`dir = -1`) or right (`dir = +1`).
-/// Blocked when out of moves, already sliding, too close to the field edge, or when
-/// the ground at the midpoint or target is steeper than MOVE_MAX_CLIMB.
+/// The tank walks the 24 px path in 1 px steps following the ground, so it can
+/// drive over normal hills and shallow craters. A move is blocked (and no move is
+/// used) by the field edge, the other tank, dirt overhead (buried tank), or a wall /
+/// steep climb or drop (adjacent ground change above MOVE_MAX_STEP).
 pub fn Game.try_move(mut g: Game, dir: i32) -> bool {
-    if g.phase != .Aiming || g.move_anim.active { return false }
+    g.move_block = MOVE_BLOCK_NONE
+    if g.phase != .Aiming || g.move_anim.active || dir == 0 {
+        g.move_block = MOVE_BLOCK_BLOCKED
+        return false
+    }
     let ti = g.turn.to_u64()
-    if g.mode == .Match && g.moves_left[ti] == 0 { return false }
+    if g.mode == .Match && g.moves_left[ti] == 0 {
+        g.move_block = MOVE_BLOCK_BLOCKED
+        return false
+    }
     let t = g.tanks[ti]
+    let other = g.tanks[1 - ti]
     let tx = t.x + dir * dustfall.field.MOVE_PX
-    if tx < dustfall.tank.HALF_WIDTH || tx > W - 1 - dustfall.tank.HALF_WIDTH { return false }
-    let ty = g.terrain.surface_y(tx)
-    if ty >= H { return false }
-    if abs_i32(ty - t.y) > dustfall.field.MOVE_MAX_CLIMB { return false }
-    // Check the midpoint too, so a thin spike between start and target cannot be crossed.
-    let mx = t.x + (dir * dustfall.field.MOVE_PX) / 2
-    let my = g.terrain.surface_y(mx)
-    if my >= H { return false }
-    if abs_i32(my - t.y) > dustfall.field.MOVE_MAX_CLIMB { return false }
-    // A buried tank cannot drive through dirt; once the dirt around its body is
-    // cleared the same step becomes legal again.
-    if !body_clear(g.terrain, tx, ty) { return false }
+    if tx < dustfall.tank.HALF_WIDTH || tx > W - 1 - dustfall.tank.HALF_WIDTH {
+        g.move_block = MOVE_BLOCK_BLOCKED
+        return false
+    }
+    // A buried tank (solid dirt above it in its own column) cannot drive out until
+    // the dirt around it is cleared.
+    if tank_buried(g.terrain, t.x, t.y) {
+        g.move_block = MOVE_BLOCK_BLOCKED
+        return false
+    }
+    // Walk the path in small steps that follow the ground.
+    let x = t.x
+    let y = t.y
+    let min_sep = 2 * dustfall.tank.HALF_WIDTH + 1
+    while x != tx {
+        let nx = x + dir
+        if abs_i32(nx - other.x) < min_sep {
+            g.move_block = MOVE_BLOCK_BLOCKED
+            return false
+        }
+        let ny = surface_within(g.terrain, nx, y)
+        if ny < 0 {
+            g.move_block = MOVE_BLOCK_STEEP
+            return false
+        }
+        x = nx
+        y = ny
+    }
+    // Check the hull footprint for a wall/pillar/steep cliff (abrupt adjacent step).
+    let fx0 = max_i32(0, tx - dustfall.tank.HALF_WIDTH)
+    let fx1 = min_i32(W - 1, tx + dustfall.tank.HALF_WIDTH)
+    let c = fx0
+    let prev = g.terrain.surface_y(c)
+    if prev >= H {
+        g.move_block = MOVE_BLOCK_STEEP
+        return false
+    }
+    while c < fx1 {
+        c += 1
+        let cy = surface_within(g.terrain, c, prev)
+        if cy < 0 {
+            g.move_block = MOVE_BLOCK_STEEP
+            return false
+        }
+        prev = cy
+    }
     if g.mode == .Match { g.moves_left[ti] -= 1 }
-    g.move_anim = MoveAnim { active: true, from_x: t.x, from_y: t.y, to_x: tx, to_y: ty, step: 0 }
+    g.move_anim = MoveAnim { active: true, from_x: t.x, from_y: t.y, to_x: tx, to_y: y, step: 0 }
     true
 }
 
@@ -611,8 +667,15 @@ priv fn Game.step_aiming(mut g: Game) {
             g.tanks[ti].y = a.to_y
             g.move_anim.active = false
         } else {
-            g.tanks[ti].x = a.from_x + ((a.to_x - a.from_x) * s) / total
-            g.tanks[ti].y = a.from_y + ((a.to_y - a.from_y) * s) / total
+            let px = a.from_x + ((a.to_x - a.from_x) * s) / total
+            g.tanks[ti].x = px
+            // Follow the ground under the moving tank so hills/craters look smooth.
+            let py = g.terrain.surface_y(px)
+            if py < H {
+                g.tanks[ti].y = py
+            } else {
+                g.tanks[ti].y = a.from_y + ((a.to_y - a.from_y) * s) / total
+            }
         }
     }
     g.aim_accum += 1
@@ -1974,6 +2037,35 @@ priv fn support_y(terrain: dustfall.terrain.Terrain, x: i32, from_y: i32) -> i32
     H - 1
 }
 
+/// Topmost solid row in column `x` if it is within MOVE_MAX_STEP of `from_y`;
+/// returns -1 when the surface is further away (too steep) or the column is empty.
+/// Scans only the local band, so movement checks stay cheap.
+priv fn surface_within(terrain: dustfall.terrain.Terrain, x: i32, from_y: i32) -> i32 {
+    let lo = max_i32(0, from_y - dustfall.field.MOVE_MAX_STEP - 1)
+    let hi = min_i32(H - 1, from_y + dustfall.field.MOVE_MAX_STEP + 1)
+    let y = lo
+    while y <= hi {
+        if terrain.solid(x, y) {
+            if abs_i32(y - from_y) > dustfall.field.MOVE_MAX_STEP { return -1 }
+            return y
+        }
+        y += 1
+    }
+    -1
+}
+
+/// True when solid dirt sits above the tank base in its own column (e.g. a mound
+/// roof over a buried tank). Normal tanks stand on the topmost solid cell of their
+/// column, so nothing is above them.
+priv fn tank_buried(terrain: dustfall.terrain.Terrain, tx: i32, ty: i32) -> bool {
+    let y = 0
+    while y < ty {
+        if terrain.solid(tx, y) { return true }
+        y += 1
+    }
+    false
+}
+
 /// True when the tank body rectangle (rows above the ground row `ty`) contains no
 /// solid dirt. Used to stop a buried tank driving through dirt.
 priv fn body_clear(terrain: dustfall.terrain.Terrain, tx: i32, ty: i32) -> bool {
@@ -2133,6 +2225,7 @@ pub fn Game.load_scenario(mut g: Game, id: u32) -> bool {
     g.last_blast = false
     g.tank_falling = [false, false]
     g.move_anim = MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 }
+    g.move_block = MOVE_BLOCK_NONE
     g.hold = 0
     g.aim_accum = 0
     g.events.clear()
@@ -2236,6 +2329,7 @@ priv fn Game.setup_range_impl(
     g.last_blast = false
     g.tank_falling = [false, false]
     g.move_anim = MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 }
+    g.move_block = MOVE_BLOCK_NONE
     g.hold = 0
     g.aim_accum = 0
     if clear_events {
@@ -2327,6 +2421,7 @@ priv fn Game.rebuild(mut g: Game, seed: u64, mode: Mode, practice_weapon: u8) {
     g.last_blast = false
     g.tank_falling = [false, false]
     g.move_anim = MoveAnim { active: false, from_x: 0, from_y: 0, to_x: 0, to_y: 0, step: 0 }
+    g.move_block = MOVE_BLOCK_NONE
     g.hold = 0
     g.aim_accum = 0
     g.impact_x = 0
